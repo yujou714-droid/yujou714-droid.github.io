@@ -1,0 +1,682 @@
+/* ==========================================================
+   《今天不搭電梯》樣式表
+
+   圖層順序（z-index，數字越大越上面）
+     4     禁止攀爬區域（JS 建立，透明）
+     5     飛機圖層 .plane-layer
+     6     窗戶 .window-event
+     7     鳥 .bird-event、鳥的提醒 .bird-warning（在窗戶前面）
+     10    金幣計數器 .coin-counter、倒數計時器 .game-timer
+     900   角色摔落動畫 lose.gif（JS 建立）
+     1400  登頂彩帶（JS 建立）
+     1500  登頂結算畫面 .success-screen（JS 建立）
+     1600  登頂白光過場（JS 建立）
+     999   結尾黑色遮罩 .ending-screen
+     1000  開場背景動畫 .background-slide
+     1001  開場跳跳角色 .player.intro-playing
+     1000  開場玩法視窗 .intro-guide
+     2000  開始提示 .start-caption
+     9999  遊戲封面 .cover-screen
+     10000 靜音按鈕 .mute-button（JS 建立）
+   ========================================================== */
+
+/* ==========================================================
+   1. 全域
+   ========================================================== */
+body {
+  margin: 0;
+  background-color: lightgray;
+}
+
+/* ==========================================================
+   2. 遊戲畫面
+   ========================================================== */
+.game-container {
+  width: 100vw;
+  height: 100vh;
+  margin: 0;
+}
+
+.game-screen {
+  width: 100%;
+  height: 100%;
+
+  /* 【素材替換區】背景圖片路徑 */
+  background-image: url("../img/101_01.jpg");
+
+  /* 【尺寸調整】讓背景圖片填滿遊戲畫面寬度 */
+  background-size: 100% auto;
+
+  /* 【位置調整】從圖片底部開始顯示 */
+  background-position: center bottom;
+  background-repeat: no-repeat;
+
+  /* 角色定位參考 */
+  position: relative;
+
+  /* 鏡頭往上時背景滑順移動（時間要和角色、圖層一樣：0.22s） */
+  transition: background-position 0.22s ease-out;
+}
+
+/* ==========================================================
+   3. 角色
+   ========================================================== */
+.player {
+  /* 【角色尺寸調整】 */
+  width: 220px;
+  height: 400px;
+
+  /* 【角色素材】預設待機圖片 */
+  background-image: url("../img/he_default.png");
+  background-size: contain;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-color: transparent;
+
+  /* 角色定位 */
+  position: absolute;
+  left: 50%;
+  bottom: 0px;
+  transform: translateX(-50%);
+
+  /* 爬樓彈性動作以腳底為中心伸縮 */
+  transform-origin: 50% 100%;
+
+  /* 往上爬時滑順移動（不是瞬間跳 100px） */
+  transition: bottom 0.22s ease-out;
+}
+
+/* 開場跳跳動畫（he_jumpjump.gif）：整張畫布縮放寬度決定角色大小 */
+.player.intro-playing {
+  width: 650px;
+  height: 420px;
+
+  background-image: url("../img/he_jumpjump.gif");
+  background-size: 970px auto;
+  background-position: center bottom;
+  background-repeat: no-repeat;
+  z-index: 1001;
+}
+
+/* 開場時角色先隱藏，背景動畫滑到底才登場 */
+.player.intro-hidden {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+
+/* ==========================================================
+   4. 金幣計數器、倒數計時器與金幣
+   ========================================================== */
+/* 金幣計數器：固定使用黃色框 yellowFrame.png（框圖比例約 2.78:1） */
+.coin-counter {
+  position: absolute;
+  top: 20px;
+  left: 20px;
+
+  /* 【框的尺寸】寬高維持圖片比例，改大小時兩個一起改（寬 ÷ 高 ≈ 2.78） */
+  box-sizing: border-box;
+  width: 200px;
+  height: 72px;
+
+  background-image: url("../img/yellowFrame.png");
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  background-color: transparent;
+
+  /* 文字置中（用行高置中，高度改了記得一起改） */
+  padding: 0;
+  line-height: 72px;
+  text-align: center;
+  white-space: nowrap;
+
+  color: #2b2b2b;
+  font-size: 20px;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+
+  z-index: 10;
+}
+
+/* 倒數計時器：金幣計數器正下方；平常是黃色框，最後 10 秒變紅色並震動 */
+.game-timer {
+  position: absolute;
+  top: 100px;
+  left: 20px;
+
+  box-sizing: border-box;
+  width: 200px;
+  height: 72px;
+
+  background-image: url("../img/yellowFrame.png");
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  background-color: transparent;
+
+  padding: 0;
+  line-height: 72px;
+  text-align: center;
+  white-space: nowrap;
+
+  color: #2b2b2b;
+  font-size: 20px;
+  font-weight: bold;
+  /* 數字等寬，避免時間跳動時文字一直抖 */
+  font-variant-numeric: tabular-nums;
+
+  z-index: 10;
+}
+
+/* 最後 10 秒：換成紅色框，並上下左右微微震動（JS 會加上 urgent） */
+.game-timer.urgent {
+  background-image: url("../img/redFrame.png");
+  animation: timer-shake 0.3s linear infinite;
+}
+
+/* 計時結束（失敗或登頂）後停止震動 */
+.game-timer.stopped {
+  animation: none;
+}
+
+@keyframes timer-shake {
+  0% {
+    transform: translate(0, 0);
+  }
+  25% {
+    transform: translate(-1px, 0.5px);
+  }
+  50% {
+    transform: translate(1px, -1px);
+  }
+  75% {
+    transform: translate(-0.5px, -0.5px);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+/* 金幣世界圖層：只顯示在 101 建築範圍內 */
+.coin-layer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+
+  width: 100%;
+  pointer-events: none;
+
+  /* 跟著鏡頭滑順移動（和角色同一個時間） */
+  transition: bottom 0.22s ease-out;
+
+  /* 【101 建築遮罩】 */
+  mask-image: url("../img/101_transparent.png");
+  mask-mode: alpha;
+
+  mask-size: 100% 100%;
+  mask-position: center bottom;
+  mask-repeat: no-repeat;
+}
+
+/* 金幣素材 */
+.coin {
+  width: 70px;
+  height: 70px;
+
+  position: absolute;
+
+  background-image: url("../img/coin.gif");
+  background-size: contain;
+  background-position: center;
+  background-repeat: no-repeat;
+
+  transform: translateX(-50%);
+}
+
+/* ==========================================================
+   5. 突發事件（飛機、窗戶）
+   ========================================================== */
+
+/* 事件圖層：跟著鏡頭移動，飛機和窗戶都放在這一層 */
+.plane-layer {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  pointer-events: none;
+  z-index: 5;
+
+  /* 跟著鏡頭滑順移動（和角色同一個時間） */
+  transition: bottom 0.22s ease-out;
+}
+
+/* 飛機（event01_Airplane.gif，JS 會改用 canvas 顯示） */
+.plane-event {
+  position: absolute;
+  width: 1700px;
+  height: auto;
+  left: -250px;
+  pointer-events: none;
+}
+
+/* 窗戶（windowsJ.gif、windowsWLWC.gif 共用，寬度與位置由 JS 設定） */
+.window-event {
+  position: absolute;
+  height: auto;
+  transform: translateX(-50%);
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* 鳥（birds 的 GIF 畫布，寬度跟遊戲畫面一樣寬，由 JS 建立；在窗戶前面） */
+.bird-event {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+  z-index: 7;
+}
+
+/* 鳥出現前，畫面邊緣閃一下的「！」提醒（由 JS 建立） */
+.bird-warning {
+  position: absolute;
+  width: 56px;
+  height: 56px;
+  line-height: 52px;
+  text-align: center;
+  font-size: 36px;
+  font-weight: 900;
+  color: #fff;
+  background: #ee4b3b;
+  border: 3px solid #2b2b2b;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 7;
+  animation: bird-warning-pulse 0.3s ease-in-out infinite alternate;
+}
+
+.bird-warning.from-left {
+  left: 16px;
+}
+
+.bird-warning.from-right {
+  right: 16px;
+}
+
+@keyframes bird-warning-pulse {
+  from {
+    transform: scale(0.9);
+  }
+  to {
+    transform: scale(1.15);
+  }
+}
+
+/* ==========================================================
+   6. 遊戲封面
+   ========================================================== */
+.cover-screen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 9999;
+  overflow: hidden;
+}
+
+/* 按下開始後隱藏封面 */
+.cover-screen.hidden {
+  display: none;
+}
+
+.cover-background {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 開始按鈕 */
+.start-button {
+  position: absolute;
+  /* 按鈕中心放在畫面 78.3% 的位置（對齊背景底下的陰影）；想再左右微調就改這個百分比 */
+  left: 78.3%;
+  margin-left: -240px; /* 按鈕寬度 480px 的一半，讓中心對準上面的位置 */
+  bottom: 7%;
+
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.start-button img {
+  display: block;
+  width: 480px;
+  height: auto;
+  transition: transform 0.15s ease;
+}
+
+/* 滑鼠移上去時稍微放大 */
+.start-button:hover img {
+  transform: scale(1.08);
+}
+
+/* 按下按鈕時 */
+.start-button:active {
+  transform: scale(0.95);
+}
+
+/* ==========================================================
+   7. 開場動畫
+   ========================================================== */
+
+/* 101 開場背景動畫（backgroundSlide.gif） */
+.background-slide {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  object-fit: cover;
+  z-index: 1000;
+  pointer-events: none;
+}
+
+/* 「開始」提示（startCaption.gif） */
+.start-caption {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 1000px;
+  height: auto;
+  z-index: 2000;
+  pointer-events: none;
+}
+
+/* 開場玩法視窗：角色跳跳時顯示在畫面中央，紅色按鍵規律閃爍，開始字幕出現時淡出
+   （底圖 程式讀 intro.png 後自動把紅色分成另一層，疊在上面閃） */
+.intro-guide {
+  position: fixed;
+  left: 50%;
+  top: 44%; /* 【位置】50% 是正中央，數字越小越往上 */
+  transform: translate(-50%, -50%);
+  /* 【大小】視窗寬度：隨畫面縮放，最大 640px，想大一點就改這兩個數字 */
+  width: min(640px, 46vw);
+  aspect-ratio: 1600 / 816;
+  z-index: 1000; /* 比跳跳角色(1001)低，角色會在前面 */
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+.intro-guide.show {
+  opacity: 1;
+}
+.intro-guide img,
+.intro-guide canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+/* 紅色按鍵：亮 0.35 秒、暗 0.35 秒，規律重複 */
+.intro-guide .intro-guide-red {
+  animation: introGuideBlink 0.7s steps(1, end) infinite;
+}
+@keyframes introGuideBlink {
+  0% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+/* 磁鐵果實：手繪風光環一圈圈往角色身上縮，描邊的小亮點從四面八方被吸進來；原點 = 角色身體中心 */
+.magnet-fx {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+.magnet-ring {
+  position: absolute;
+  left: -220px;
+  top: -220px;
+  width: 440px;
+  height: 440px;
+  opacity: 0;
+  animation: magnetRing 1.8s ease-in infinite;
+}
+@keyframes magnetRing {
+  0% {
+    transform: scale(1.25);
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(0.45);
+    opacity: 0;
+  }
+}
+.magnet-spark {
+  position: absolute;
+  left: -15px;
+  top: -15px;
+  width: 30px;
+  height: 30px;
+  opacity: 0;
+  animation: magnetSpark 1.4s ease-in infinite;
+}
+@keyframes magnetSpark {
+  0% {
+    transform: rotate(var(--a)) translateX(250px) scale(1.1);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(var(--a)) translateX(55px) scale(0.3);
+    opacity: 0;
+  }
+}
+
+/* 惡魔果實：角色紫色發光（呼吸），紫色星星反向繞圈；最後幾秒 JS 會加 .devil-dim 讓它一閃一閃
+   （放在無敵星星的規則前面：兩個效果同時存在時，以金黃色的為主） */
+.player.devil-power {
+  animation: devilGlow 0.9s ease-in-out infinite;
+}
+.player.devil-power.devil-dim {
+  animation: none;
+  filter: none;
+  opacity: 0.55;
+}
+@keyframes devilGlow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 6px #9b59b6) drop-shadow(0 0 14px #6c3483);
+  }
+  50% {
+    filter: drop-shadow(0 0 12px #c39bd3) drop-shadow(0 0 30px #6c3483);
+  }
+}
+.devil-orbit {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  animation: starOrbit 2.8s linear infinite;
+}
+
+/* 無敵星星：角色金黃色發光（呼吸），星星繞著角色轉；最後幾秒 JS 會加 .star-dim 讓它一閃一閃 */
+.player.star-power {
+  animation: starGlow 0.9s ease-in-out infinite;
+}
+.player.star-power.star-dim {
+  animation: none;
+  filter: none;
+  opacity: 0.55;
+}
+@keyframes starGlow {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 6px #ffe66d) drop-shadow(0 0 14px #ffd34d);
+  }
+  50% {
+    filter: drop-shadow(0 0 12px #fff3b0) drop-shadow(0 0 30px #ffd34d);
+  }
+}
+.star-orbit {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  animation: starOrbit 2.4s linear infinite;
+}
+@keyframes starOrbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ==========================================================
+   8. 結尾畫面
+   ========================================================== */
+
+/* 黑色遮罩（碰到飛機或窗戶後出現） */
+.ending-screen {
+  position: fixed;
+  inset: 0;
+  background-color: rgba(0, 0, 0, 0.65);
+  z-index: 999;
+  display: none;
+}
+
+.ending-screen.active {
+  display: block;
+}
+
+/* 「強者的殞落」文字（loseCaption.gif） */
+.lose-caption {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+/* replay 按鈕 */
+.replay-button {
+  position: absolute;
+  left: 50%;
+  top: 62%;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+  animation: replay-fade-in 0.4s ease;
+}
+
+.replay-button img {
+  display: block;
+  width: 400px;
+  height: auto;
+  transition: transform 0.15s ease;
+}
+
+/* 滑鼠移上去：等比例稍微放大 */
+.replay-button:hover img {
+  transform: scale(1.08);
+}
+
+@keyframes replay-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ==========================================================
+   9. 靜音按鈕（右上角，JS 建立）
+   ========================================================== */
+.mute-button {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: none;
+
+  /* 喇叭圖片由 JS 依「有聲音／靜音」切換（speaker.png / speakerSilence.png） */
+  background-color: transparent;
+  background-size: contain;
+  background-position: center;
+  background-repeat: no-repeat;
+
+  cursor: pointer;
+  z-index: 10000;
+  transition: transform 0.15s ease;
+}
+
+.mute-button:hover {
+  transform: scale(1.1);
+}
+
+/* ==========================================================
+   10. 登頂結算畫面（JS 建立，背景是 success.mp4 / success.gif）
+   ========================================================== */
+.success-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  overflow: hidden;
+  background-color: #8cced8; /* 影片還沒出來時的底色（和畫面天空同色） */
+}
+
+/* 舞台：和影片同比例、鋪滿視窗；裡面的文字位置都用百分比，會跟著影片縮放 */
+.success-stage {
+  position: absolute;
+}
+
+.success-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* 疊在畫面上的數字（金幣數、使用秒數） */
+.success-value {
+  position: absolute;
+  transform: translateY(-50%);
+  line-height: 1;
+  white-space: nowrap;
+  font-family:
+    "Nunito", "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 1px;
+  color: #fff3b0;
+  opacity: 0;
+  transition: opacity 0.25s;
+  pointer-events: none;
+}
+
+.success-value.show {
+  opacity: 1;
+}
