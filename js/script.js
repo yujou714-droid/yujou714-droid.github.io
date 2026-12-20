@@ -11065,7 +11065,52 @@ function buildCoverTowers() {
 let coverNameBoxEl = null;
 let duoNameBoxEls = []; // 雙人模式的兩個名字框（也對齊三棟塔的正中間，左右各一個）
 let lockedTowerExtent = null; // 上鎖那棟的左右範圍（原稿座標）
+// 單人封面：大樓下面上下漂浮的提示字（像雙人 VS 下面的「點我開戰！」），告訴玩家要點大樓
+//   x：放在三棟塔（含上鎖那棟）的正中間；y：塔底下（滑鼠指到塔、塔名出現時，提示字會淡掉讓位）
+const COVER_PICK_HINT = { text: "選擇你的攻略目標", dy: 58, size: 34 };
+let coverPickHintEl = null;
+function placeCoverPickHint() {
+  if (!coverTowerItems.length || !coverStage) return;
+  if (!coverPickHintEl) {
+    const st = document.createElement("style");
+    st.textContent =
+      ".cover-pick-hint{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;" +
+      "font:900 calc(var(--u) * " +
+      COVER_PICK_HINT.size +
+      ")/1.1 var(--font-cute);color:#fff;" +
+      "text-shadow:0 3px 6px rgba(31,59,71,.55);pointer-events:none;z-index:3;" +
+      "animation:cover-pick-hint-bob 1.2s ease-in-out infinite;transition:opacity .15s ease}" +
+      ".cover-stage.tower-hovering .cover-pick-hint,.cover-stage.locked-label-on .cover-pick-hint{opacity:0}" +
+      ".cover-stage.mode-duo .cover-pick-hint{display:none}" +
+      "@keyframes cover-pick-hint-bob{0%,100%{transform:translate(-50%,-50%) scale(1)}" +
+      "50%{transform:translate(-50%,-70%) scale(1.06)}}";
+    document.head.appendChild(st);
+    coverPickHintEl = document.createElement("div");
+    coverPickHintEl.className = "cover-pick-hint single-only";
+    coverPickHintEl.textContent = COVER_PICK_HINT.text;
+    coverStage.appendChild(coverPickHintEl);
+  }
+  // 三棟塔（含上鎖那棟）整排的正中間
+  let lo = Infinity;
+  let hi = -Infinity;
+  coverTowerItems.forEach(function (t) {
+    lo = Math.min(lo, t.left);
+    hi = Math.max(hi, t.left + t.w);
+  });
+  if (lockedTowerExtent) {
+    lo = Math.min(lo, lockedTowerExtent[0]);
+    hi = Math.max(hi, lockedTowerExtent[1]);
+  }
+  const cx = (lo + hi) / 2;
+  coverPickHintEl.style.left = coverPct(cx, COVER_W);
+  coverPickHintEl.style.top = coverPct(
+    COVER_GROUND_Y + COVER_PICK_HINT.dy,
+    COVER_H,
+  );
+}
+
 function alignCoverNameBox() {
+  placeCoverPickHint();
   if (!coverNameBoxEl) return;
   let lo = Infinity;
   let hi = -Infinity;
@@ -11162,6 +11207,7 @@ function setCoverHover(item) {
     startHeightCount(item);
   }
   coverStage.style.cursor = item ? "pointer" : "";
+  coverStage.classList.toggle("tower-hovering", !!item); // 提示字「選擇你的攻略目標」淡掉讓塔名出現
 }
 
 // 滑鼠在名字框（含打開的名字清單）、按鈕、箭頭這些介面上：不算指到大樓（就算後面剛好是大樓）
@@ -11206,6 +11252,7 @@ const LOCKED_TOWER = {
   centerX: 1470, // 中心 x（原稿座標）；哈里發塔在 1300
   label: "待解鎖",
 };
+const LOCKED_LABEL_MS = 1500; // 點上鎖的塔之後，「待解鎖」顯示多久（毫秒）
 
 // 上海中心的外形：一圈點 [x（公尺，0 = 中線）, 離地高度（公尺）]，從左下角開始繞
 // 底部寬、往上慢慢收細（微微的弧線），頂端斜斜地往右上翹（像轉了一圈的塔冠）
@@ -11339,12 +11386,27 @@ function buildLockedTower() {
   const label = document.createElement("div");
   label.className = "cover-locked-label";
   label.textContent = LOCKED_TOWER.label;
+  // 平常不顯示；點這棟塔才跳出來「待解鎖」，過一下再消失
+  label.style.opacity = "0";
+  label.style.transition = "opacity 0.2s ease";
   el.appendChild(label);
+  let labelTimer = null;
 
-  // 點下去：搖一搖，表示還打不開
+  // 點下去：搖一搖，表示還打不開；下面跳出「待解鎖」
   el.addEventListener("click", function (event) {
     event.stopPropagation();
     playSound("tick", { rate: 0.7 });
+    label.style.opacity = "1";
+    coverStage.classList.add("locked-label-on"); // 「選擇你的攻略目標」先淡掉讓位
+    label.animate(
+      [{ scale: "0.5" }, { scale: "1.15", offset: 0.6 }, { scale: "1" }],
+      { duration: 280, easing: "ease-out" },
+    );
+    clearTimeout(labelTimer);
+    labelTimer = setTimeout(function () {
+      label.style.opacity = "0";
+      coverStage.classList.remove("locked-label-on");
+    }, LOCKED_LABEL_MS);
     el.animate(
       [
         { transform: "translateX(-50%) rotate(0deg)" },
