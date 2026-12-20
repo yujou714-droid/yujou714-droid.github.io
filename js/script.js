@@ -12376,7 +12376,7 @@ function resumeAudioOnFirstInput() {
 // =========================
 // 【測試用按鈕】左下角兩顆：衝到頂端、無敵。交作業或正式上線前，把 DEBUG_BUTTONS 改成 false 就會消失
 // =========================
-const DEBUG_BUTTONS = true;
+const DEBUG_BUTTONS = false; // 上線前改成 false
 const DEBUG_JUMP_BELOW_TOP = 300; // 「衝到頂端」會停在離登頂還差多少 px（再點 3 次左右就登頂）
 let debugInvincible = false;
 
