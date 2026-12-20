@@ -1,6 +1,7 @@
 // 找到遊戲畫面和玩家角色
 const gameScreen = document.querySelector(".game-screen");
-const player = document.querySelector(".player");
+// 角色（雙人模式時會換成「目前正在處理的那一位」，見 withSlot）
+let player = document.querySelector(".player");
 const coinLayer = document.querySelector(".coin-layer");
 const planeLayer = document.querySelector(".plane-layer");
 
@@ -44,23 +45,23 @@ const LEVELS = {
     eventSizeRef: null, // 窗戶、Alex 的大小參考哪一關的塔身寬度；null = 用自己這一關的
     introBgm: "intro_101", // 開場動畫（由上往下滑）的背景音樂 audio/intro_101.mp3
     // 冷氣室外機（圖片 img/aircon.png；還沒有之前用程式畫的）：
-    //   airconFixed：固定放在塔上的兩台，ranges 是各自的高度範圍（px），碰到就失敗
-    //   fallingItems：從天上掉下來的三台，三種樣式（往左傾斜 15°、往右傾斜 15°、不傾斜）每局隨機順序，砸到就失敗
+    //   airconFixed：固定放在塔上的一台，ranges 是高度範圍（px），碰到就失敗
+    //   fallingItems：從天上掉下來的兩台（往左傾斜 15°、往右傾斜 15°），每局隨機順序，砸到就失敗
     airconFixed: {
       src: "./img/aircon.png",
       size: 190, // 大小（px，圖片的長邊）
+      // 只放一台（想再加一台，就在這裡多寫一段高度範圍，例如 [5150, 5900]）
       ranges: [
         [900, 1600], // 磁鐵上面、舞獅窗戶下面
-        [5150, 5900], // 星星／惡魔果實上面、開窗戶下面
       ],
       reason: "撞到冷氣機！",
     },
     fallingItems: {
-      count: 3,
+      count: 2,
       src: "./img/aircon.png",
       size: 190,
       placeholder: "aircon",
-      tilts: [-15, 15, 0],
+      tilts: [-15, 15], // 兩台：一台往左傾斜 15°、一台往右傾斜 15°（每局順序隨機）
       hit: "box",
       reason: "被冷氣機砸到！",
       fallSound: "aircon_fall",
@@ -71,7 +72,7 @@ const LEVELS = {
     name: "哈里發塔",
     mask: "./img/burj_transparent.png",
     background: "./img/burj_01.jpg",
-    planeHeight: 3000,
+    planeHeight: null, // 哈里發塔沒有飛機（null = 這一關不出現飛機，也不會下載飛機的 GIF）
     window2Height: 340, // 駱駝窗戶：和第二台跑車對調，放在下面（磁鐵上面），窗戶約 750～1120px
     // 第二個窗戶：哈里發塔換成駱駝探出頭（windowsCamel.gif，1728×1117、150 格、4.5 秒一輪）
     //   窗框在 x 666～952、y 548～786；第 25 格起駱駝從右邊探出來，最遠到 x 1028、y 494，之後一直停在外面
@@ -89,7 +90,6 @@ const LEVELS = {
       box: [683, 923, 766, 1067], // 判定框 [左, 右, 上, 下]（GIF 畫布像素）
     },
     alex: false, // 哈里發塔沒有 Alex（換成下面的跑車）
-    introSlide: "./img/burjBackgroundSlide.gif", // 開場由上往下滑的動畫（101 是 backgroundSlide.gif）
     introBgm: "intro_burj", // 開場動畫的背景音樂 audio/intro_burj.mp3
     // 跑車：每局兩台都會出現（位置每局固定，開局時自動找；畫面寬度不同時位置會跟著比例算）
     //   src、w / h（畫布大小）、frames（格數）：GIF 本身的資料
@@ -103,7 +103,71 @@ const LEVELS = {
     //   只跑一次：角色快到那段高度才發車，開到「最後一格還看得到完整車身」就停在那裡（碰到一樣會失敗）
     supercars: [
       {
-        src: "./img/supercar.gif",
+        src: "./img/supercar.png", // 只要一張車子的圖（從上往下看），移動由程式做
+        flame: "blue", // 排氣管噴的火：紅車噴中二的藍色火焰（"blue" / "orange"）
+        carW: 209, // 車子圖片的寬高（px）
+        carH: 402,
+        // 蛇行：amp = 左右扭多寬（畫布 px），waves = 一路上扭幾次；車頭會跟著方向轉；快到停車點會慢慢擺正，停好就不動
+        //   turn：車頭跟著轉的程度（1 = 完全朝行進方向，0.5 = 只轉一半，0 = 不轉）；idleDeg：停好後車頭左右抖的角度（0 = 不抖）
+        snake: { amp: 35, waves: 2, turn: 0.5, idleDeg: 0 },
+        // 路線：[第幾格, 車子左上角 x, 車子左上角 y]（畫布像素，照原本的 GIF 量出來）；中間程式會自動內插
+        path: [
+          [10, 469.1, 1983.0],
+          [11, 453.8, 1947.0],
+          [12, 436.9, 1906.0],
+          [13, 418.9, 1862.0],
+          [14, 400.7, 1817.0],
+          [15, 383.0, 1774.0],
+          [16, 367.8, 1736.0],
+          [17, 355.8, 1707.0],
+          [18, 347.6, 1687.0],
+          [19, 342.8, 1676.0],
+          [20, 341.4, 1672.0],
+          [21, 341.9, 1671.0],
+          [22, 344.1, 1668.0],
+          [23, 347.9, 1663.0],
+          [24, 353.6, 1655.0],
+          [25, 361.1, 1644.0],
+          [26, 371.0, 1629.0],
+          [27, 383.6, 1612.0],
+          [28, 398.7, 1589.6],
+          [29, 417.0, 1563.0],
+          [30, 438.8, 1531.9],
+          [31, 463.9, 1495.8],
+          [32, 492.2, 1455.2],
+          [33, 522.9, 1411.1],
+          [34, 554.6, 1366.0],
+          [35, 584.4, 1323.1],
+          [36, 610.4, 1285.8],
+          [37, 630.7, 1256.7],
+          [38, 644.7, 1236.6],
+          [39, 652.7, 1224.9],
+          [40, 655.1, 1221.5],
+          [41, 655.1, 1220.6],
+          [42, 655.1, 1217.8],
+          [43, 655.1, 1213.6],
+          [44, 655.1, 1206.9],
+          [45, 655.1, 1198.5],
+          [46, 655.1, 1187.4],
+          [47, 655.1, 1173.6],
+          [48, 655.1, 1157.1],
+          [49, 655.1, 1137.6],
+          [50, 655.1, 1114.6],
+          [51, 655.1, 1087.6],
+          [52, 655.1, 1056.4],
+          [53, 655.1, 1019.9],
+          [54, 655.1, 978.0],
+          [55, 655.1, 929.6],
+          [56, 655.1, 873.3],
+          [57, 655.1, 807.6],
+          [58, 655.1, 730.5],
+          [59, 655.1, 638.8],
+          [60, 655.1, 528.7],
+          [61, 655.1, 393.5],
+          [62, 655.1, 222.6],
+          [63, 655.1, 1.6],
+          [64, 655.0, -279.0],
+        ],
         sound: "supercar",
         w: 1728,
         h: 2000,
@@ -146,7 +210,48 @@ const LEVELS = {
       },
       {
         // 第二台：在駱駝窗戶上面（畫布底約 1270px）；再上面是飛機，所以開到飛機那段下面就淡出
-        src: "./img/supercar02.gif",
+        src: "./img/supercar02.png", // 只要一張車子的圖（從上往下看），移動由程式做
+        flame: "orange", // 藍車噴橘色的火
+        carW: 209, // 車子圖片的寬高（px）
+        carH: 402,
+        // 蛇行：amp = 左右扭多寬（畫布 px），waves = 一路上扭幾次；車頭會跟著方向轉；快到停車點會慢慢擺正，停好就不動
+        //   turn：車頭跟著轉的程度（1 = 完全朝行進方向，0.5 = 只轉一半，0 = 不轉）；idleDeg：停好後車頭左右抖的角度（0 = 不抖）
+        snake: { amp: 85, waves: 3.5, turn: 1, idleDeg: 0 },
+        // 路線：[第幾格, 車子左上角 x, 車子左上角 y]（畫布像素，照原本的 GIF 量出來）；中間程式會自動內插
+        path: [
+          [6, 673.9, 1977.0],
+          [7, 631.9, 1896.0],
+          [8, 549.0, 1734.0],
+          [9, 474.0, 1588.0],
+          [10, 461.7, 1563.9],
+          [11, 462.7, 1562.5],
+          [12, 466.0, 1558.0],
+          [13, 472.6, 1549.9],
+          [14, 483.0, 1536.0],
+          [15, 499.7, 1515.0],
+          [16, 525.5, 1481.8],
+          [17, 569.2, 1425.2],
+          [18, 656.7, 1313.1],
+          [19, 735.0, 1212.0],
+          [20, 748.1, 1195.1],
+          [21, 748.1, 1193.8],
+          [22, 748.2, 1189.1],
+          [23, 748.4, 1181.2],
+          [24, 748.6, 1169.2],
+          [25, 748.8, 1152.8],
+          [26, 748.9, 1131.1],
+          [27, 749.2, 1103.6],
+          [28, 749.8, 1069.0],
+          [29, 750.2, 1025.8],
+          [30, 750.9, 972.0],
+          [31, 751.8, 904.9],
+          [32, 752.8, 819.9],
+          [33, 754.0, 709.8],
+          [34, 755.9, 562.0],
+          [35, 758.5, 352.7],
+          [36, 762.1, 48.5],
+          [37, 765.6, -257.0],
+        ],
         sound: "supercar02",
         w: 1129,
         h: 2000,
@@ -212,13 +317,16 @@ const LEVELS = {
     //   ranges：放在哪段高度（px）；swing：在原地左右來回移動多少 px
     goldBar: {
       ranges: [
-        [6430, 6700], // 第一個窗戶（windowsA）上面
+        [7030, 7300], // 第一個窗戶（windowsA）上面再高 600（原本 6430～6700，離窗戶太近）
       ],
       swing: 100,
     },
     // 從天上砸下來的金條：每局 count 根，一定會出現（爬到某個高度就掉，和鳥一樣不看時間）；被砸到就失敗，不會先警告
     fallingItems: {
-      count: 4,
+      count: 3, // 一局掉三根
+      minY: 4000, // 爬到 4000px 以上才開始掉
+      v0: 320, // 剛出現時往下的速度（px/秒）；預設 380
+      accel: 420, // 往下的加速度（px/秒²）；預設 520，越小掉越慢（現在大約 1.4 秒砸到畫面中間）
       src: "./img/goldBar.png",
       size: 150,
       placeholder: "gold",
@@ -328,29 +436,585 @@ if (LEVEL.eventSizeRef && LEVELS[LEVEL.eventSizeRef]) {
 }
 
 // =========================
+// 【she 跳跳：程式動畫】（取代 she_jumpjump.gif、she_jumpjump02.gif）
+// =========================
+// 用拆開的身體部位 PNG（img/she_*.png）組成一個人，程式控制每個關節的角度來跳。
+// 座標：部位原圖的像素；原點 = 兩腳中間的地面，y 往下是正（所以身體都是負的）
+//   at：圖片左上角放在哪（站好的時候）　pivot：關節位置（繞著它轉）　parent：跟著誰動
+//   flip：左右鏡像（袖子只有一張圖，左邊的袖子用鏡像）
+//   手臂掛在袖子上：袖子先轉一部分，手臂再轉剩下的（看起來像整隻手從肩膀甩起來）
+const SHE_RIG = {
+  parts: {
+    torso: {
+      img: "she_torso",
+      at: [-231, -1330],
+      pivot: [0, -880],
+      parent: null,
+    },
+    head: {
+      img: "she_head",
+      at: [-308, -1808],
+      pivot: [0, -1320],
+      parent: "torso",
+    },
+    sleeveR: {
+      img: "she_sleeve",
+      at: [120, -1300],
+      pivot: [165, -1255],
+      parent: "torso",
+    },
+    sleeveL: {
+      img: "she_sleeve",
+      at: [-432, -1300],
+      pivot: [-165, -1255],
+      parent: "torso",
+      flip: true,
+    },
+    armR: {
+      img: "she_armR",
+      at: [190, -1250],
+      pivot: [245, -1210],
+      parent: "sleeveR",
+    },
+    armL: {
+      img: "she_armL",
+      at: [-488, -1255],
+      pivot: [-245, -1210],
+      parent: "sleeveL",
+    },
+    palmR: {
+      img: "she_palmR",
+      at: [395, -1000],
+      pivot: [440, -940],
+      parent: "armR",
+    },
+    palmL: {
+      img: "she_palmL",
+      at: [-766, -1003],
+      pivot: [-438, -942],
+      parent: "armL",
+    },
+    thighR: {
+      img: "she_thighR",
+      at: [-30, -905],
+      pivot: [50, -865],
+      parent: null,
+    },
+    thighL: {
+      img: "she_thighL",
+      at: [-225, -903],
+      pivot: [-50, -865],
+      parent: null,
+    },
+    shinR: {
+      img: "she_shinR",
+      at: [40, -660],
+      pivot: [120, -620],
+      parent: "thighR",
+    },
+    shinL: {
+      img: "she_shinL",
+      at: [-352, -656],
+      pivot: [-118, -620],
+      parent: "thighL",
+    },
+    shoeR: {
+      img: "she_shoeR",
+      at: [80, -281],
+      pivot: [265, -225],
+      parent: "shinR",
+    },
+    shoeL: {
+      img: "she_shoeL",
+      at: [-588, -279],
+      pivot: [-262, -225],
+      parent: "shinL",
+    },
+  },
+  // 由後往前畫
+  order: [
+    "armL",
+    "armR",
+    "shinL",
+    "shinR",
+    "head",
+    "torso",
+    "thighL",
+    "thighR",
+    "shoeL",
+    "shoeR",
+    "sleeveL",
+    "sleeveR",
+    "palmL",
+    "palmR",
+  ],
+  standH: 1808, // 站好時頭頂到腳底的高度
+  headCX: -31, // 頭（含馬尾）的中心 x：頭上的名字對這裡
+};
+// he：和 she 一樣的做法；短褲分成腰頭（he_waist）＋兩條褲管（he_shortsL/R，當作大腿），小腿是膚色（he_shinL/R），腰上有腰包（he_bag）
+const HE_RIG = {
+  parts: {
+    torso: {
+      img: "he_torso",
+      at: [-354, -1360],
+      pivot: [0, -760],
+      parent: null,
+    },
+    head: {
+      img: "he_head",
+      at: [-222, -1690],
+      pivot: [0, -1260],
+      parent: "torso",
+    },
+    sleeveR: {
+      img: "he_sleeve",
+      at: [166, -1310],
+      pivot: [200, -1250],
+      parent: "torso",
+    },
+    sleeveL: {
+      img: "he_sleeve",
+      at: [-593, -1310],
+      pivot: [-200, -1250],
+      parent: "torso",
+      flip: true,
+    },
+    armR: {
+      img: "he_armR",
+      at: [316, -1135],
+      pivot: [386, -1090],
+      parent: "sleeveR",
+    },
+    armL: {
+      img: "he_armL",
+      at: [-675, -1135],
+      pivot: [-385, -1090],
+      parent: "sleeveL",
+    },
+    palmR: {
+      img: "he_palmR",
+      at: [470, -930],
+      pivot: [601, -800],
+      parent: "armR",
+    },
+    palmL: {
+      img: "he_palmL",
+      at: [-989, -930],
+      pivot: [-601, -800],
+      parent: "armL",
+    },
+    waist: {
+      img: "he_waist",
+      at: [-166, -745],
+      pivot: [0, -690],
+      parent: null,
+    },
+    bag: { img: "he_bag", at: [-171, -760], pivot: [0, -700], parent: "waist" },
+    thighR: {
+      img: "he_shortsR",
+      at: [-5, -705],
+      pivot: [110, -680],
+      parent: null,
+    },
+    thighL: {
+      img: "he_shortsL",
+      at: [-262, -702],
+      pivot: [-110, -680],
+      parent: null,
+    },
+    shinR: {
+      img: "he_shinR",
+      at: [78, -548],
+      pivot: [140, -500],
+      parent: "thighR",
+    },
+    shinL: {
+      img: "he_shinL",
+      at: [-317, -550],
+      pivot: [-140, -500],
+      parent: "thighL",
+    },
+    shoeR: {
+      img: "he_shoeR",
+      at: [92, -280],
+      pivot: [230, -190],
+      parent: "shinR",
+    },
+    shoeL: {
+      img: "he_shoeL",
+      at: [-584, -280],
+      pivot: [-230, -190],
+      parent: "shinL",
+    },
+  },
+  order: [
+    "armL",
+    "armR",
+    "shinL",
+    "shinR",
+    "shoeL",
+    "shoeR",
+    "torso",
+    "thighL",
+    "thighR",
+    "waist",
+    "bag",
+    "head",
+    "sleeveL",
+    "sleeveR",
+    "palmL",
+    "palmR",
+  ],
+  standH: 1690,
+  headCX: 0,
+};
+const JUMP_RIGS = { she: SHE_RIG, he: HE_RIG };
+// 部位圖片：一開始就載好
+const SHE_RIG_IMGS = {};
+Object.keys(JUMP_RIGS).forEach(function (rid) {
+  const R = JUMP_RIGS[rid];
+  Object.keys(R.parts).forEach(function (k) {
+    const name = R.parts[k].img;
+    if (SHE_RIG_IMGS[name]) return;
+    const im = new Image();
+    im.src = "./img/" + name + ".png";
+    SHE_RIG_IMGS[name] = im;
+  });
+});
+
+// 每個部位的變換矩陣：pose = { y：整個人往上多少、sx/sy：以腳底為中心壓扁拉長、各部位轉幾度 }
+function sheRigMatrices(pose, rig) {
+  rig = rig || SHE_RIG;
+  const P = rig.parts;
+  const M = {};
+  function mul(a, b) {
+    return [
+      a[0] * b[0] + a[2] * b[1],
+      a[1] * b[0] + a[3] * b[1],
+      a[0] * b[2] + a[2] * b[3],
+      a[1] * b[2] + a[3] * b[3],
+      a[0] * b[4] + a[2] * b[5] + a[4],
+      a[1] * b[4] + a[3] * b[5] + a[5],
+    ];
+  }
+  function rotAbout(deg, px, py) {
+    const r = (deg * Math.PI) / 180;
+    const c = Math.cos(r);
+    const n = Math.sin(r);
+    return [c, n, -n, c, px - c * px + n * py, py - n * px - c * py];
+  }
+  // 跳的高度照身高等比例（動作以 she 的身高 1808 為準）
+  const root = [
+    pose.sx || 1,
+    0,
+    0,
+    pose.sy || 1,
+    0,
+    ((pose.y || 0) * rig.standH) / 1808,
+  ];
+  function get(name) {
+    if (M[name]) return M[name];
+    const p = P[name];
+    const base = p.parent ? get(p.parent) : root;
+    M[name] = mul(base, rotAbout(pose[name] || 0, p.pivot[0], p.pivot[1]));
+    return M[name];
+  }
+  Object.keys(P).forEach(get);
+  return M;
+}
+function drawSheRig(ctx, pose, rig) {
+  rig = rig || SHE_RIG;
+  const M = sheRigMatrices(pose, rig);
+  rig.order.forEach(function (name) {
+    const p = rig.parts[name];
+    const im = SHE_RIG_IMGS[p.img];
+    if (!im || !im.complete || !im.naturalWidth) return;
+    const m = M[name];
+    ctx.save();
+    ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    if (p.flip) {
+      ctx.translate(p.at[0] + im.naturalWidth, p.at[1]);
+      ctx.scale(-1, 1);
+      ctx.drawImage(im, 0, 0);
+    } else {
+      ctx.drawImage(im, p.at[0], p.at[1]);
+    }
+    ctx.restore();
+  });
+}
+
+// 兩種跳法（想調整就改這裡）：
+//   cycle：一輪幾毫秒（播完從頭）　hops：每一跳從第幾毫秒開始　hopMs：一跳多久　height：跳多高（部位原圖像素）
+//   arms："up" 雙手舉高；"open" 雙手張開（現在全部都用開場的跳法）
+//   win：登頂、結算畫面（連跳三下，對 she.win.boings 的彈簧聲）
+//   intro：開場、雙人結算掉下來的人（對 she.introBoings 的彈簧聲）
+const SHE_JUMP = {
+  win: {
+    cycle: 1800,
+    hops: [0, 600, 1200],
+    hopMs: 600,
+    height: 230,
+    arms: "open",
+  }, // 動作和開場一樣（雙手張開），只是連跳三下
+  intro: {
+    cycle: 9000,
+    hops: [270, 870, 1470, 2520, 3120, 3720, 4770],
+    hopMs: 600,
+    height: 230,
+    arms: "open",
+  },
+};
+function sheSmooth(x) {
+  x = Math.max(0, Math.min(1, x));
+  return x * x * (3 - 2 * x);
+}
+// 一格一格動（像手繪 2D 動畫，每秒 12 張），會有一點僵硬可愛的感覺；想要滑順就改成 0
+const SHE_STEP_MS = 83;
+// 第 t 毫秒的姿勢（t 超過一輪會自動從頭）
+function sheJumpPose(kind, t) {
+  const J = SHE_JUMP[kind];
+  t = ((t % J.cycle) + J.cycle) % J.cycle;
+  if (SHE_STEP_MS) t = Math.floor(t / SHE_STEP_MS) * SHE_STEP_MS;
+  const AIR0 = 0.12; // 一跳裡：前 12% 蹲一下，0.92 之後落地
+  const AIR1 = 0.92;
+  let squat = 0; // 0～1：蹲多低
+  let up = 0; // 0～1：手舉多高
+  let air = 0; // 0～1：在空中多高
+  let side = 0; // 這一跳往哪邊歪（一下左、一下右）
+  for (let i = 0; i < J.hops.length; i++) {
+    const q = (t - J.hops[i]) / J.hopMs;
+    if (q < -0.15 || q > 1.15) continue;
+    if (q >= AIR0 && q <= AIR1) {
+      const u = (q - AIR0) / (AIR1 - AIR0);
+      air = Math.max(air, 4 * u * (1 - u));
+    }
+    if (q < AIR0)
+      squat = Math.max(
+        squat,
+        Math.sin(Math.PI * Math.max(0, (q + 0.15) / (AIR0 + 0.15))),
+      );
+    if (q > AIR1)
+      squat = Math.max(
+        squat,
+        Math.sin(Math.PI * Math.min(1, (q - AIR1) / 0.23)),
+      );
+    // 手：起跳時甩上去（稍微甩過頭再回來），落地前放下
+    const a = sheSmooth((q - 0.02) / 0.2);
+    const over =
+      Math.sin(Math.PI * Math.max(0, Math.min(1, (q - 0.1) / 0.3))) * 0.15;
+    up = Math.max(up, (a + over) * (1 - sheSmooth((q - 0.78) / 0.3)));
+    if (q >= 0 && q <= 1) side = i % 2 ? 1 : -1;
+  }
+  // 蹲：以腳底為中心壓扁（腳不會陷進地面）；在空中稍微拉長
+  const pose = {
+    y: -J.height * air,
+    sx: 1 + 0.07 * squat - 0.03 * air,
+    sy: 1 - 0.1 * squat + 0.04 * air,
+  };
+  // 手臂整隻的角度（從肩膀算），袖子轉 55%、手臂再轉剩下的
+  let A;
+  let palm;
+  if (J.arms === "up") {
+    A = -10 - 112 * up;
+    palm = -12 * up + 10 * side * air; // 手掌在空中跟著甩一下
+  } else {
+    A = -8 - 55 * up;
+    palm = 12 * side * air;
+  }
+  // 兩隻手一前一後一點點（不會完全對稱，比較活潑）
+  const lag = 6 * side * air;
+  pose.sleeveR = (A + lag) * 0.55;
+  pose.armR = (A + lag) * 0.45;
+  pose.sleeveL = -(A - lag) * 0.55;
+  pose.armL = -(A - lag) * 0.45;
+  pose.palmR = palm;
+  pose.palmL = palm;
+  // 身體：每一跳往一邊歪，頭往反方向歪（可愛）
+  pose.torso = 5 * side * air;
+  pose.head = -9 * side * air + 4 * squat * (side || 1);
+  // 腳：空中膝蓋往外、腳尖往下垂；蹲的時候膝蓋往外
+  pose.thighR = -12 * air - 9 * squat + 4 * side * air;
+  pose.thighL = 12 * air + 9 * squat + 4 * side * air;
+  pose.shinR = 20 * air + 14 * squat;
+  pose.shinL = -pose.shinR;
+  pose.shoeR = 14 * air - 5 * squat;
+  pose.shoeL = -pose.shoeR;
+  return pose;
+}
+// 頭頂跟著跳的高度表（給頭上的名字用；格式和以前從 GIF 量的一樣）
+function sheJumpHeadTable(kind, charH, stepMs, rig) {
+  rig = rig || SHE_RIG;
+  const J = SHE_JUMP[kind];
+  const k = charH / rig.standH;
+  const dy = [];
+  for (let t = 0; t <= J.cycle; t += stepMs) {
+    const p = sheJumpPose(kind, t);
+    dy.push(
+      Math.round(((p.y * rig.standH) / 1808 - rig.standH * (p.sy - 1)) * k),
+    );
+  }
+  return dy;
+}
+
+// 跳跳畫布：大小和原本的 GIF 一樣（canvasW × 1117），角色畫在 GIF 裡同一個位置（cx、腳底 bottom、身高 charH），
+// 所以原本放 GIF 的地方換成這個畫布，位置大小都不用改。
+//   g.puppet："win" / "intro"　res：畫布解析度（1 = 和 GIF 一樣；小一點比較省）
+//   onRestart：每一輪從頭開始時呼叫（頭上的名字用來對齊）
+const jumpPuppets = new Set();
+let jumpPuppetRaf = 0;
+function makeJumpPuppet(g, res, onRestart) {
+  const H = g.canvasH || 1117;
+  const r = Math.max(0.2, Math.min(1, res || 1));
+  const cv = document.createElement("canvas");
+  cv.width = Math.round(g.canvasW * r);
+  cv.height = Math.round(H * r);
+  cv._jp = {
+    g: g,
+    r: r,
+    H: H,
+    t0: performance.now(),
+    born: performance.now(),
+    started: false, // 第一次真的出現在畫面上才開始計時（從第一下開始跳）
+    lastCycle: -1,
+    onRestart: onRestart || null,
+  };
+  jumpPuppets.add(cv);
+  drawJumpPuppet(cv, performance.now());
+  if (!jumpPuppetRaf) jumpPuppetRaf = requestAnimationFrame(tickJumpPuppets);
+  return cv;
+}
+function drawJumpPuppet(cv, now) {
+  const J = cv._jp;
+  const g = J.g;
+  if (!J.started && cv.isConnected) {
+    J.started = true;
+    J.t0 = now;
+  }
+  const t = J.started ? now - J.t0 : 0;
+  const cyc = Math.floor(t / SHE_JUMP[g.puppet].cycle);
+  if (J.started && cyc !== J.lastCycle) {
+    J.lastCycle = cyc;
+    if (J.onRestart) J.onRestart();
+  }
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(J.r, 0, 0, J.r, 0, 0);
+  ctx.clearRect(0, 0, g.canvasW, J.H);
+  ctx.translate(g.cx, g.bottom);
+  const rig = JUMP_RIGS[g.rig || "she"];
+  const k = g.charH / rig.standH;
+  ctx.scale(k, k);
+  drawSheRig(ctx, sheJumpPose(g.puppet, t), rig);
+}
+function tickJumpPuppets(now) {
+  jumpPuppetRaf = 0;
+  jumpPuppets.forEach(function (cv) {
+    if (!cv.isConnected) {
+      if (now - cv._jp.born > 3000) jumpPuppets.delete(cv); // 放上去前給 3 秒；拿掉之後就不畫了
+      return;
+    }
+    drawJumpPuppet(cv, now);
+  });
+  if (jumpPuppets.size) jumpPuppetRaf = requestAnimationFrame(tickJumpPuppets);
+}
+// 從頭開始跳（像 GIF 重新播放）
+function restartJumpPuppet(cv) {
+  if (!cv || !cv._jp) return;
+  cv._jp.started = false; // 下一格畫面重新從第一下開始
+  cv._jp.lastCycle = -1;
+}
+
+// 遊戲裡的角色（.player）：本來是把跳跳 GIF 當背景圖；有程式動畫的角色改成在角色框裡放一張畫布
+//   css：畫布在角色框裡的位置大小（和原本背景圖的 background-size / position 一樣）
+function setPlayerJumpPuppet(g, css, restart) {
+  let cv = player._jumpCanvas;
+  if (cv && cv._jp.g !== g) {
+    cv.remove();
+    cv = null;
+  }
+  const res = Math.min(
+    1,
+    ((css.width || g.canvasW) * (window.devicePixelRatio || 1)) / g.canvasW,
+  );
+  if (!cv) {
+    cv = makeJumpPuppet(g, res);
+    cv.className = "player-jump-canvas";
+    player.insertBefore(cv, player.firstChild);
+    player._jumpCanvas = cv;
+  } else if (restart) {
+    restartJumpPuppet(cv);
+  }
+  player.style.backgroundImage = "none";
+  cv.style.width = css.width + "px";
+  cv.style.left =
+    css.left === undefined
+      ? ""
+      : typeof css.left === "string"
+        ? css.left
+        : css.left + "px";
+  cv.style.top = css.top === undefined ? "" : css.top + "px";
+  cv.style.bottom = css.bottom === undefined ? "" : css.bottom + "px";
+  cv.style.marginLeft =
+    css.marginLeft === undefined ? "" : css.marginLeft + "px";
+}
+function clearPlayerJumpPuppet() {
+  if (player && player._jumpCanvas) {
+    player._jumpCanvas.remove();
+    player._jumpCanvas = null;
+  }
+}
+// 開場（建築物由上往下滑之後）的跳跳角色放大幾倍（he、she 都一樣）
+const INTRO_JUMP_SCALE = 1.2;
+// 開場跳跳：和原本背景圖一樣（寬 introBgW、水平置中、腳底離框底 introFootLift），再放大 INTRO_JUMP_SCALE 倍
+function setPlayerIntroPuppet(ch, restart) {
+  const w = ch.introBgW * INTRO_JUMP_SCALE;
+  setPlayerJumpPuppet(
+    ch.introPuppet,
+    {
+      width: w,
+      left: "50%",
+      marginLeft: -w / 2,
+      bottom: (ch.introFootLift || 0) * INTRO_JUMP_SCALE,
+    },
+    restart,
+  );
+}
+
+// =========================
 // 【角色設定】he / she（操作方式完全一樣，只有圖片不同）
 // =========================
-// 圖片命名規則：img/<prefix>_default.png、<prefix>_left.png、<prefix>_right.png、<prefix>_jumpjump.gif
-// she_jumpjump.gif 還沒做好之前，開場和登頂的跳跳動畫會先借用 he_jumpjump.gif；
-// 之後把 she_jumpjump.gif 放進 img/ 就會自動換上，不用改程式。
+// 圖片命名規則：img/<prefix>_default.png、<prefix>_left.png、<prefix>_right.png；跳跳是程式動畫（<prefix>_*.png 部位圖）
+// he 的跳跳是 GIF；she 的跳跳是程式動畫（she_*.png 部位圖組起來，見上面的 SHE_RIG / SHE_JUMP）
 const CHARACTERS = {
   // scale：角色圖片的大小比例（1 = 原本大小）。只縮小「看到的圖」，碰撞判定範圍不變。
   he: {
     name: "he",
     prefix: "he",
     scale: 1,
+    introBgW: 970, // 開場跳跳顯示多寬（再乘上 INTRO_JUMP_SCALE）
+    introFootLift: 0, // 畫布底貼齊角色框底（原本 GIF 裡腳底就離畫布底一點點）
+    introBoings: [330, 930, 1530, 2580, 3180, 3780, 4830], // 和 she 一樣的跳法、一樣的彈簧聲時間
+    // 開場跳跳用程式動畫（HE_RIG，SHE_JUMP.intro）：畫在和原本 he_jumpjump.gif 一樣的位置
+    introPuppet: {
+      puppet: "intro",
+      rig: "he",
+      canvasW: 1728,
+      cx: 896,
+      bottom: 1091,
+      charH: 407,
+    },
     // 登頂跳跳（he_jumpjump02.gif，1728×1117）：角色畫在畫布左邊、比較大，所以另外算位置
     //   cx / bottom / charH：角色在畫布裡的中心 x、腳底 y、站著時的高度（原始像素）
     //   showH / footLift：顯示多高、腳底離框底多少 px（和原本用 he_jumpjump.gif 登頂時一樣：約 228px、15px）
     win: {
-      src: "./img/he_jumpjump02.gif",
+      puppet: "win", // 程式動畫（HE_RIG，SHE_JUMP.win），不用 GIF
+      rig: "he",
       canvasW: 1728,
-      cx: 407.5,
-      bottom: 1007,
-      charH: 679,
-      showH: 228,
+      cx: 896, // 畫在畫布正中間（兩手張開才不會被畫布邊切掉）
+      bottom: 1091,
+      charH: 407,
+      showH: 228 * INTRO_JUMP_SCALE, // 和開場跳跳一樣大
       footLift: 15,
-      boings: [60, 660, 1260],
+      boings: [60, 630, 1230],
     },
   },
   she: {
@@ -363,16 +1027,24 @@ const CHARACTERS = {
     introBgW: 1023, // 整張畫布顯示多寬（he 是 970）
     introFootLift: 14, // 腳底離框底多少 px（和 he 一樣）
     introBoings: [330, 930, 1530, 2580, 3180, 3780, 4830], // 起跳時間（彈簧聲對這個時間）
+    // 開場跳跳用程式動畫（SHE_JUMP.intro）：畫在和原本 she_jumpjump.gif 一樣的位置
+    introPuppet: {
+      puppet: "intro",
+      canvasW: 1728,
+      cx: 864,
+      bottom: 1116,
+      charH: 386,
+    },
     // 登頂跳跳（she_jumpjump02.gif，1728×1117）：角色畫在畫布左邊、比較大，所以另外算位置
     //   cx / bottom / charH：角色在畫布裡的中心 x、腳底 y、站著時的高度（原始像素）
     //   showH：在畫面上顯示多高（px），和 he 登頂時一樣高；footLift：腳底離框底多少 px（和 he 一樣）
     win: {
-      src: "./img/she_jumpjump02.gif",
+      puppet: "win", // 程式動畫（SHE_JUMP.win），不用 GIF
       canvasW: 1728,
-      cx: 412.5,
-      bottom: 968,
-      charH: 690,
-      showH: 228,
+      cx: 864, // 畫在畫布正中間（兩手張開才不會被畫布邊切掉）
+      bottom: 1116,
+      charH: 386,
+      showH: 228 * INTRO_JUMP_SCALE, // 和開場跳跳一樣大
       footLift: 15,
       boings: [60, 630, 1230],
     },
@@ -407,9 +1079,11 @@ function applyCharScale(isPng) {
     player.style.backgroundPosition = "center bottom";
   } else if (!isPng && ch.introBgW && jumpjumpAvailable[ch.prefix] !== false) {
     // 跳跳 gif：這個角色有自己的大小（和 he 對齊）
-    player.style.backgroundSize = ch.introBgW + "px auto";
+    player.style.backgroundSize = ch.introBgW * INTRO_JUMP_SCALE + "px auto";
     player.style.backgroundPosition =
-      "center calc(100% - " + (ch.introFootLift || 0) + "px)";
+      "center calc(100% - " +
+      (ch.introFootLift || 0) * INTRO_JUMP_SCALE +
+      "px)";
   } else {
     player.style.backgroundSize = "";
     player.style.backgroundPosition = "";
@@ -435,6 +1109,10 @@ function charJumpSrc() {
 }
 CHARACTER_ORDER.forEach(function (id) {
   const prefix = CHARACTERS[id].prefix;
+  if (CHARACTERS[id].introPuppet) {
+    jumpjumpAvailable[prefix] = true; // 用程式動畫，不需要 GIF
+    return;
+  }
   const probe = new Image();
   probe.onload = function () {
     jumpjumpAvailable[prefix] = true;
@@ -449,6 +1127,22 @@ CHARACTER_ORDER.forEach(function (id) {
 });
 
 let isIntroPlaying = false;
+
+// 【雙人模式】狀態（詳細做法在檔案最後面的「雙人模式」）
+//   gameMode："single" 單人、"duo" 雙人（封面切換，記在這個分頁裡，重新載入還在）
+//   duoActive：這一局是雙人（開始遊戲時才決定）
+//   slots：兩位玩家各自的狀態；activeSlot：目前全域變數（player、playerX…）裝的是哪一位
+let gameMode = (function () {
+  try {
+    return sessionStorage.getItem("ttde_mode") === "duo" ? "duo" : "single";
+  } catch (e) {
+    return "single";
+  }
+})();
+let duoActive = false;
+const slots = [];
+let activeSlot = null;
+let duoWinner = null;
 let playerScale = 1; // 角色目前的縮放（惡魔果實會縮小）；判定範圍也乘上這個數字
 
 // =========================
@@ -486,6 +1180,8 @@ const SOUND_NAMES = [
   "window_a", // 哈里發塔：第一個窗戶（windowsA.gif）出現 audio/window_a.mp3
   "title_hover", // 封面標題：滑鼠移到「今天不搭電梯」任一個字 audio/title_hover.mp3（六個字會自動變不同音高）
   "title_click", // 封面標題：點一下字「啵！」爆開 audio/title_click.mp3（六個字會自動變不同音高）
+  "bump", // 雙人：兩個人撞在一起 audio/bump.mp3
+  "vs_hover", // 雙人封面：滑鼠移到 VS 上 audio/vs_hover.mp3（沒有就用 title_hover）
   "cash", // 吃到金條時的收銀機「叮鈴」 audio/cash.mp3
   "hit",
   "slide_whistle",
@@ -493,7 +1189,6 @@ const SOUND_NAMES = [
   "lose_gong",
   "tick",
   "buzzer",
-  "boing",
   "win_fanfare",
   "voice_win",
   "bird_warning",
@@ -507,22 +1202,22 @@ const SOUND_NAMES = [
   "devil_end", // 惡魔效果結束 audio/devil_end.mp3
   "star_end", // 無敵結束 audio/star_end.mp3
   "confetti", // 登頂時彩帶炸開的音效 audio/confetti.mp3
-  "result_bgm", // 結算畫面的背景音樂（循環） audio/result_bgm.mp3
   "lose_bgm", // 失敗畫面（強者的殞落）的背景音樂（循環） audio/lose_bgm.mp3
   "intro_101", // 101 開場動畫（由上往下滑 + 角色跳跳）的背景音樂 audio/intro_101.mp3
   "intro_burj", // 哈里發塔開場動畫的背景音樂 audio/intro_burj.mp3
-  "result_coin", // 結算畫面：金幣數字每跳一格 audio/result_coin.mp3
   "result_done", // 排行榜：名次停在第 4～7 名 audio/result_done.mp3
   "result_time", // 獎狀：使用時間數字跳動的「答答答」 audio/result_time.mp3
   "result_rank", // 獎狀：「第 X 名」寫上去的「啪！」 audio/result_rank.mp3
   "alex", // Alex 出現（alex.gif 開始播放）時的音效 audio/alex.mp3
   "loose", // 失敗文字（loseCaption）出現時的音樂 audio/loose.mp3
+  "replay_show", // 所有 REPLAY 按鈕出現時的音效 audio/replay_show.mp3
+  "duo_card_grow", // 雙人結算：贏家卡把輸家卡撞飛後，放大置中、發光 audio/duo_card_grow.mp3
   "cover_count", // 封面滑鼠移到大樓上，高度數字往上跳時的「答答答」 audio/cover_count.mp3
-  "cover_count_done", // 數字跳完的「叮」 audio/cover_count_done.mp3
   "milestone", // 爬到里程碑（100 公尺、200 公尺…）跳出大字時 audio/milestone.mp3
 ];
 
 // 音檔副檔名：沒寫的都是 .mp3；某個音效不是 mp3 時，在這裡寫，例如 { loose: ".mp4" }
+// 副檔名不是 .mp3 的音檔寫在這裡（例如 coin_ding: ".wav"）；全部都是 .mp3 就留空
 const SOUND_EXT = {};
 
 // 每個音效的音量（0～1），覺得太大聲或太小聲就改這裡
@@ -530,6 +1225,7 @@ const SOUND_VOLUME = {
   background: 0.25, // 背景音樂音量（0～1）：想再小聲就調低，特效聲就更突出
   cover_bgm: 0.25, // 封面音樂音量（0～1）
   ui_hover: 0.4,
+  duo_card_grow: 1.05, // 雙人結算贏家卡放大置中（預設 0.7 的 1.5 倍）
   ui_click: 0.6,
   whoosh: 0.7,
   start_jingle: 0.7,
@@ -542,7 +1238,7 @@ const SOUND_VOLUME = {
   window_open: 0.8,
   lion_drum: 1.08, // 原本 0.9，音檔比較小聲，放大 1.2 倍
   camel: 0.9,
-  gold_get: 0.85,
+  gold_get: 1.0, // 原本 0.85，調大聲一點（想再大聲可以超過 1，例如 1.2）
   stamp: 0.9,
   supercar: 0.85,
   supercar02: 0.85,
@@ -553,6 +1249,8 @@ const SOUND_VOLUME = {
   window_a: 0.8,
   title_hover: 0.6,
   title_click: 0.85,
+  bump: 0.8,
+  vs_hover: 0.8,
   cash: 0.85,
   hit: 0.9,
   slide_whistle: 0.7,
@@ -560,7 +1258,6 @@ const SOUND_VOLUME = {
   lose_gong: 0.9,
   tick: 0.5,
   buzzer: 0.7,
-  boing: 0.6,
   win_fanfare: 0.8,
   voice_win: 0.9,
   bird_warning: 0.6,
@@ -570,7 +1267,6 @@ const SOUND_VOLUME = {
   loose: 0.8,
   milestone: 0.85,
   cover_count: 0.5,
-  cover_count_done: 0.7,
   alex: 0.8,
   star_get: 0.8,
   star_end: 0.6,
@@ -579,11 +1275,9 @@ const SOUND_VOLUME = {
   devil_get: 0.8,
   devil_end: 0.6,
   confetti: 0.8, // 彩帶炸開音量（0～1）
-  result_bgm: 0.3, // 結算背景音樂音量（0～1）
   lose_bgm: 0.3, // 失敗畫面背景音樂音量（0～1）
   intro_101: 0.4, // 101 開場音樂音量
   intro_burj: 0.4, // 哈里發塔開場音樂音量
-  result_coin: 0.5, // 原本 0.7，連續響會爆音，調小
   result_done: 0.8,
   result_time: 0.6,
   result_rank: 0.9,
@@ -603,8 +1297,10 @@ const SOUND_FALLBACK = {
   aircon_fall: "gold_fall", // 沒有 aircon_fall.mp3 就用金條掉下來的聲音（再沒有就用咻聲）
   aircon_hit: "hit", // 沒有 aircon_hit.mp3 就用一般撞到的聲音
   window_a: "window_open", // 沒有 window_a.mp3 就用 101 的開窗聲
-  title_hover: "boing", // 沒有 title_hover.mp3 就用 boing
+  title_hover: "ui_hover", // 沒有 title_hover.mp3 就用 ui_hover
   title_click: "coin_pop", // 沒有 title_click.mp3 就用吃金幣的「啵」
+  bump: "hit", // 沒有 bump.mp3 就用 hit
+  vs_hover: "title_hover", // 沒有 vs_hover.mp3 就用封面標題的 hover 聲
   intro_burj: "intro_101", // 哈里發塔沒有自己的開場音樂，就用 101 的
   cash: "coin_ding", // 沒有 cash.mp3 就用 coin_ding
   win_fanfare: "start_jingle",
@@ -616,14 +1312,14 @@ const SOUND_FALLBACK = {
   star_end: "tick",
   magnet_get: "whoosh", // 沒有 magnet_get.mp3 就用 whoosh
   magnet_end: "tick",
-  devil_get: "boing", // 沒有 devil_get.mp3 就用 boing
+  devil_get: "coin_pop", // 沒有 devil_get.mp3 就用 coin_pop
   devil_end: "tick",
-  result_coin: "coin_ding", // 沒有 result_coin.mp3 就用 coin_ding
   result_done: "coin_ding",
   result_time: "tick", // 沒有 result_time.mp3 就用 tick
   result_rank: "result_done", // 沒有 result_rank.mp3 就用 result_done（再沒有就用 coin_ding）
   cover_count: "tick", // 沒有 cover_count.mp3 就用 tick
-  cover_count_done: "coin_ding", // 沒有 cover_count_done.mp3 就用 coin_ding
+  replay_show: "ui_click", // 沒有 replay_show.mp3 就先用 ui_click
+  duo_card_grow: "result_rank", // 沒有 duo_card_grow.mp3 就先用 result_rank（和原本一樣）
   milestone: "coin_ding", // 沒有 milestone.mp3 就用 coin_ding（音調會調高一點）
 };
 
@@ -647,7 +1343,19 @@ try {
 if (audioCtx) {
   masterGain = audioCtx.createGain();
   masterGain.gain.value = audioMuted ? 0 : 1;
-  masterGain.connect(audioCtx.destination);
+  // 保護：很多聲音同時響、加起來太大聲時自動壓下來（不會破音）；平常音量不受影響
+  try {
+    const limiter = audioCtx.createDynamicsCompressor();
+    limiter.threshold.value = -6;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 12;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.15;
+    masterGain.connect(limiter);
+    limiter.connect(audioCtx.destination);
+  } catch (e) {
+    masterGain.connect(audioCtx.destination);
+  }
 
   // 預先下載並解碼所有音效（缺檔就略過）
   soundsLoading = Promise.all(
@@ -678,8 +1386,186 @@ function unlockAudio() {
 }
 
 // 播放一次音效。options：volume（倍率）、rate（音調/速度）、delay（延遲秒數）
+// =========================
+// 【點一下跳過】「強者的殞落」：點一下滑鼠就直接跳到最後（出現 REPLAY 按鈕）；登頂、結算畫面不能跳過
+// =========================
+// 做法：遊戲一結束就開始記下所有計時器；點一下時「快轉時間」——照順序把之後會發生的事一口氣做完，
+// 動畫直接跳到最後一格，中間的音效不播（背景音樂照常），直到 REPLAY 按鈕出現為止。
+const ENDING_SKIP = (function () {
+  let installed = false;
+  let offset = 0; // 快轉了多少毫秒
+  let warping = false;
+  let done = false;
+  let armedAt = 0;
+  const realNow = performance.now.bind(performance);
+  const realST = window.setTimeout.bind(window);
+  const realCT = window.clearTimeout.bind(window);
+  const realSI = window.setInterval.bind(window);
+  const realCI = window.clearInterval.bind(window);
+  const realRAF = window.requestAnimationFrame.bind(window);
+  const timers = new Map();
+  let nextId = 1e7;
+  function arm(t, id) {
+    const left = Math.max(0, t.due - performance.now());
+    t.real = realST(function () {
+      fire(id);
+    }, left);
+  }
+  function fire(id) {
+    const t = timers.get(id);
+    if (!t) return;
+    if (t.every) {
+      t.due += t.every;
+      arm(t, id);
+    } else {
+      timers.delete(id);
+    }
+    try {
+      t.fn.apply(null, t.args);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+  function add(fn, ms, args, every) {
+    const id = nextId++;
+    const t = {
+      fn: fn,
+      args: args,
+      due: performance.now() + (Number(ms) || 0),
+      every: every,
+      real: 0,
+    };
+    timers.set(id, t);
+    arm(t, id);
+    return id;
+  }
+  function remove(id) {
+    const t = timers.get(id);
+    if (t) {
+      realCT(t.real);
+      timers.delete(id);
+      return true;
+    }
+    return false;
+  }
+  function install() {
+    if (installed) return;
+    installed = true;
+    armedAt = realNow();
+    performance.now = function () {
+      return realNow() + offset;
+    };
+    window.requestAnimationFrame = function (cb) {
+      return realRAF(function (ts) {
+        cb(ts + offset);
+      });
+    };
+    window.setTimeout = function (fn, ms) {
+      if (typeof fn !== "function") return realST(fn, ms);
+      return add(fn, ms, Array.prototype.slice.call(arguments, 2), 0);
+    };
+    window.clearTimeout = function (id) {
+      if (!remove(id)) realCT(id);
+    };
+    window.setInterval = function (fn, ms) {
+      if (typeof fn !== "function") return realSI(fn, ms);
+      return add(
+        fn,
+        ms,
+        Array.prototype.slice.call(arguments, 2),
+        Math.max(1, Number(ms) || 1),
+      );
+    };
+    window.clearInterval = function (id) {
+      if (!remove(id)) realCI(id);
+    };
+    // 點一下就跳過（點 REPLAY、靜音鈕不算）；剛結束的 0.5 秒內不算（避免爬樓的最後一下被當成跳過）
+    document.addEventListener(
+      "click",
+      function (e) {
+        if (done || warping || realNow() - armedAt < 500) return;
+        if (
+          e.target.closest &&
+          e.target.closest(".mute-button, .replay-button, .success-replay")
+        )
+          return;
+        if (isDone()) {
+          done = true;
+          return;
+        }
+        e.stopPropagation();
+        e.preventDefault();
+        skip();
+      },
+      true,
+    );
+  }
+  function isDone() {
+    return !!document.querySelector(".replay-button, .success-replay");
+  }
+  // 有固定長度的動畫直接跳到最後一格（一直重複的雲、草那種不動）
+  function finishAnims() {
+    document.getAnimations().forEach(function (a) {
+      try {
+        const tm = a.effect && a.effect.getComputedTiming();
+        if (tm && isFinite(tm.endTime) && a.playState !== "finished")
+          a.finish();
+      } catch (e) {}
+    });
+  }
+  function wait(ms) {
+    return new Promise(function (r) {
+      realST(r, ms);
+    });
+  }
+  async function skip() {
+    warping = true;
+    let idle = 0;
+    for (let guard = 0; guard < 3000 && !isDone(); guard++) {
+      // 最早要發生的那件事
+      let bestId = null;
+      let best = null;
+      timers.forEach(function (t, id) {
+        if (!best || t.due < best.due) {
+          best = t;
+          bestId = id;
+        }
+      });
+      if (!best || best.due - performance.now() > 60000) {
+        // 沒有排好的事：可能在等圖片載入，等一下再看（最多約 3 秒）
+        if (++idle > 60) break;
+        finishAnims();
+        await wait(50);
+        continue;
+      }
+      idle = 0;
+      offset += Math.max(0, best.due - performance.now()); // 時間直接跳到那一刻
+      realCT(best.real);
+      fire(bestId);
+      finishAnims();
+      await wait(0); // 讓 Promise、圖片載入接著跑
+    }
+    // 剩下還沒到的計時器：照快轉後的時間重新排
+    timers.forEach(function (t, id) {
+      realCT(t.real);
+      arm(t, id);
+    });
+    finishAnims();
+    warping = false;
+    if (isDone()) done = true;
+  }
+  return {
+    install: install,
+    // 快轉中：音效不播（一口氣做完會全部疊在一起）
+    get silent() {
+      return warping;
+    },
+  };
+})();
+
 function playSound(name, options) {
   if (!audioCtx || audioCtx.state !== "running") return;
+  if (ENDING_SKIP.silent) return; // 點一下跳過的時候：中間的音效不播
   options = options || {};
   // 找不到檔就照 SOUND_FALLBACK 一路往下找（例如 supercar02 → supercar → plane_whoosh）
   let usedName = name;
@@ -693,11 +1579,30 @@ function playSound(name, options) {
   source.playbackRate.value = options.rate || 1;
 
   const gain = audioCtx.createGain();
-  gain.gain.value = (SOUND_VOLUME[usedName] || 0.7) * (options.volume || 1);
+  const vol = (SOUND_VOLUME[usedName] || 0.7) * (options.volume || 1);
+  const at = audioCtx.currentTime + (options.delay || 0);
+  // 開頭 5 毫秒淡入：連續快速重播時不會「啪」一聲
+  gain.gain.setValueAtTime(0, at);
+  gain.gain.linearRampToValueAtTime(vol, at + 0.005);
   source.connect(gain);
   gain.connect(masterGain);
-  source.start(audioCtx.currentTime + (options.delay || 0));
+  // options.mono：同一個名字的聲音同時只留一個——新的響之前，上一個快速淡掉
+  //   （數金幣、數時間每 0.06 秒響一次；聲音尾巴還沒結束就疊上去，十幾個疊在一起就會爆音）
+  if (options.mono) {
+    const prev = monoVoices[options.mono];
+    if (prev) {
+      try {
+        prev.gain.gain.cancelScheduledValues(at);
+        prev.gain.gain.setValueAtTime(prev.gain.gain.value, at);
+        prev.gain.gain.linearRampToValueAtTime(0, at + 0.03);
+        prev.source.stop(at + 0.035);
+      } catch (e) {}
+    }
+    monoVoices[options.mono] = { source: source, gain: gain };
+  }
+  source.start(at);
 }
+const monoVoices = {};
 
 // 背景音樂（循環播放，有淡入淡出）
 function playBgm() {
@@ -721,14 +1626,12 @@ function playBgm() {
   });
 }
 
-// 結算畫面背景音樂（循環播放，淡入）；沒有 result_bgm.mp3 就不播
-function playResultBgm() {
-  playLoopBgm("result_bgm");
-}
-
 // 循環播放的背景音樂（淡入 1 秒）；沒有那個音檔就不播
-//   result_bgm：登頂結算畫面　lose_bgm：失敗畫面（強者的殞落）
-function playLoopBgm(name) {
+//   lose_bgm：失敗畫面（強者的殞落）　win_fanfare：雙人結算的勝利音樂
+//   opts.fadeIn：淡入幾秒（預設 1；0 = 直接用原本音量開始）
+function playLoopBgm(name, opts) {
+  opts = opts || {};
+  const fadeIn = opts.fadeIn === undefined ? 1 : opts.fadeIn;
   if (!audioCtx || !soundsLoading) return;
   soundsLoading.then(function () {
     if (!soundBuffers[name] || audioCtx.state !== "running") return;
@@ -736,15 +1639,135 @@ function playLoopBgm(name) {
     source.buffer = soundBuffers[name];
     source.loop = true;
     const gain = audioCtx.createGain();
-    gain.gain.setValueAtTime(0, audioCtx.currentTime);
-    gain.gain.linearRampToValueAtTime(
-      SOUND_VOLUME[name] || 0.3,
-      audioCtx.currentTime + 1,
+    gain.gain.setValueAtTime(
+      fadeIn > 0 ? 0 : SOUND_VOLUME[name] || 0.3,
+      audioCtx.currentTime,
     );
+    if (fadeIn > 0)
+      gain.gain.linearRampToValueAtTime(
+        SOUND_VOLUME[name] || 0.3,
+        audioCtx.currentTime + fadeIn,
+      );
     source.connect(gain);
     gain.connect(masterGain);
     source.start();
+    loopBgmPlaying.push({ name: name, source: source, gain: gain });
   });
+}
+const loopBgmPlaying = []; // 正在循環播放的背景音樂（結算、失敗）
+
+// 勝利音樂（win_fanfare）：同一時間只會有一軌
+//   登頂時開始播；之後結算畫面要再播時，會先把前一軌停掉（或直接接著那一軌），不會兩軌疊在一起
+//   opts.loop：一直重複播　opts.keepIfPlaying：如果還在播就不重播（只把它改成循環）
+// 勝利音樂的無縫循環（照 win_fanfare.mp3 分析出來的）：
+//   這首是 128 BPM、每 7.5 秒（4 小節）一個樂句，從頭到尾音量都一樣大、結尾沒有收尾（直接切掉），
+//   而且檔案比完整的兩個樂句短了 0.032 秒、開頭又多了一點點空白 → 整首直接重播時節拍會「頓」一下。
+//   所以不做大段的淡出淡入（會每 15 秒音量掉一次），改成：
+//   第一次從頭播；之後只在「第 2.35 秒（正好在拍子上）～再過 7.5 秒」這一段裡無縫循環，
+//   接縫處用 0.25 秒的交叉淡化把尾巴接回開頭，聽起來像一直演奏下去。
+//   換了別首音樂，要重新量這三個數字（或把 FANFARE_LOOP 設成 null：整首直接重播）
+const FANFARE_LOOP = { start: 2.3486, period: 7.5, xfade: 0.25 };
+let fanfareLoopBuffer = null; // 處理好的循環版本（第一次要播時才做）
+function getFanfareBuffer(name) {
+  const src = soundBuffers[name];
+  if (!src || name !== "win_fanfare" || !FANFARE_LOOP)
+    return { buffer: src, loopStart: 0, loopEnd: 0 };
+  if (!fanfareLoopBuffer) {
+    const sr = src.sampleRate;
+    const L = Math.round(FANFARE_LOOP.start * sr);
+    const P = Math.round(FANFARE_LOOP.period * sr);
+    const F = Math.round(FANFARE_LOOP.xfade * sr);
+    const len = Math.min(src.length, L + P);
+    const out = audioCtx.createBuffer(src.numberOfChannels, len, sr);
+    for (let ch = 0; ch < src.numberOfChannels; ch++) {
+      const a = src.getChannelData(ch);
+      const b = out.getChannelData(ch);
+      b.set(a.subarray(0, len));
+      // 最後 F 個取樣：慢慢換成「循環起點前面那一小段」，這樣跳回起點時剛好接得上（兩段幾乎一樣，用直線交叉淡化音量才不會鼓起來）
+      for (let k = 0; k < F; k++) {
+        const t = k / F;
+        const i = len - F + k;
+        const j = L - F + k;
+        if (j < 0) continue;
+        b[i] = a[i] * (1 - t) + a[j] * t;
+      }
+    }
+    fanfareLoopBuffer = { buffer: out, loopStart: L / sr, loopEnd: len / sr };
+  }
+  return fanfareLoopBuffer;
+}
+let fanfareSource = null;
+let fanfareGain = null;
+function playFanfare(opts) {
+  opts = opts || {};
+  if (!audioCtx || audioCtx.state !== "running") return;
+  const name = soundBuffers.win_fanfare
+    ? "win_fanfare"
+    : SOUND_FALLBACK.win_fanfare;
+  if (!soundBuffers[name]) return;
+  if (opts.keepIfPlaying && fanfareSource) {
+    if (opts.loop) fanfareSource.loop = true; // 還在播：不重播，接著無縫循環下去
+    return;
+  }
+  stopFanfare(0.15);
+  const fb = getFanfareBuffer(name);
+  const source = audioCtx.createBufferSource();
+  source.buffer = fb.buffer;
+  if (fb.loopEnd) {
+    source.loopStart = fb.loopStart;
+    source.loopEnd = fb.loopEnd;
+  }
+  source.loop = !!opts.loop;
+  const gain = audioCtx.createGain();
+  gain.gain.value = SOUND_VOLUME[name] || 0.7;
+  source.connect(gain);
+  gain.connect(masterGain);
+  source.start(audioCtx.currentTime + (opts.delay || 0));
+  fanfareSource = source;
+  fanfareGain = gain;
+  source.onended = function () {
+    if (fanfareSource === source) {
+      fanfareSource = null;
+      fanfareGain = null;
+    }
+  };
+}
+function stopFanfare(fadeSeconds) {
+  if (!fanfareSource || !audioCtx) return;
+  const source = fanfareSource;
+  const gain = fanfareGain;
+  fanfareSource = null;
+  fanfareGain = null;
+  const f = fadeSeconds === undefined ? 0.3 : fadeSeconds;
+  const now = audioCtx.currentTime;
+  gain.gain.cancelScheduledValues(now);
+  gain.gain.setValueAtTime(gain.gain.value, now);
+  gain.gain.linearRampToValueAtTime(0, now + f);
+  try {
+    source.stop(now + f + 0.05);
+  } catch (e) {}
+}
+
+// 把所有背景音樂（遊戲、開場、封面、結算……）都淡出停掉，只留 keepName 那一首
+// 點擊、hover 這類一次性的音效不受影響
+function stopAllBgmExcept(keepName, fadeSeconds) {
+  const f = fadeSeconds === undefined ? 0.4 : fadeSeconds;
+  stopBgm(f);
+  stopIntroBgm(f);
+  stopCoverBgm(f);
+  if (!audioCtx) return;
+  for (let i = loopBgmPlaying.length - 1; i >= 0; i--) {
+    const b = loopBgmPlaying[i];
+    if (b.name === keepName) continue;
+    const now = audioCtx.currentTime;
+    b.gain.gain.cancelScheduledValues(now);
+    b.gain.gain.setValueAtTime(b.gain.gain.value, now);
+    b.gain.gain.linearRampToValueAtTime(0, now + f);
+    try {
+      b.source.stop(now + f + 0.05);
+    } catch (e) {}
+    loopBgmPlaying.splice(i, 1);
+  }
 }
 
 // 開場（由上往下滑 + 角色跳跳，約 7 秒）的背景音樂：每一關用自己的（LEVELS 裡的 introBgm）
@@ -852,12 +1875,17 @@ function startCoverBgmWhenAllowed() {
     if (e.target && e.target.closest && e.target.closest("#start-button"))
       return;
     // 點在封面的大樓上（或用鍵盤選大樓）：那一下就要進遊戲了，不要開封面音樂
-    if (e.target && e.target.closest && e.target.closest(".cover-tower"))
+    if (
+      e.target &&
+      e.target.closest &&
+      e.target.closest(".cover-tower, .duo-tower")
+    )
       return;
     if (
       e.clientX !== undefined &&
       typeof coverTowerAt === "function" &&
-      coverTowerAt(e.clientX, e.clientY)
+      coverTowerAt(e.clientX, e.clientY) &&
+      !(typeof coverPointerOnUi === "function" && coverPointerOnUi(e.target)) // 點在名字框上不算點大樓
     )
       return;
     removeListeners();
@@ -910,7 +1938,7 @@ function playJumpBoings(times) {
   (times || JUMP_BOING_TIMES_MS).forEach(function (ms, i) {
     jumpBoingTimers.push(
       setTimeout(function () {
-        playSound("boing", { rate: 0.95 + (i % 3) * 0.06 });
+        playSound("coin_pop", { rate: 0.95 + (i % 3) * 0.06 }); // 跳一下「啵」（原本是 boing）
       }, ms),
     );
   });
@@ -966,7 +1994,9 @@ function coverScreenStillShown() {
 }
 
 // 飛機事件設定
-const planeTriggerHeight = LEVEL.planeHeight;
+// 飛機：planeHeight 是 null 的關卡（哈里發塔）沒有飛機；高度設成無限高，永遠不會觸發，也不會佔用任何高度
+const PLANE_ENABLED = typeof LEVEL.planeHeight === "number";
+const planeTriggerHeight = PLANE_ENABLED ? LEVEL.planeHeight : Infinity;
 let planeTriggered = false;
 // 開窗戶事件設定
 const windowTriggerHeight = LEVEL.windowHeight;
@@ -1245,6 +2275,7 @@ let currentPlaneFrame = -1;
 
 // 頁面載入時先解碼，等玩家爬到 3000px 時就已經準備好
 async function loadPlaneFrames() {
+  if (!PLANE_ENABLED) return; // 這一關沒有飛機：不用下載
   if (!("ImageDecoder" in window)) {
     console.warn(
       "此瀏覽器不支援 ImageDecoder，飛機將退回一般 GIF（無像素碰撞）",
@@ -2483,14 +3514,51 @@ function checkAlexCollision(playerRect) {
 //   · 車子會經過的高度不碰到窗戶、飛機（以及其他固定事件、另一台車），中間至少隔 EVENT_BAND_MARGIN
 //   · 第二台車（剛開局就出現）：車子的路線要在角色頭頂上面，不會一開局就撞到人
 //   · 上面如果太靠近窗戶：設 clipToNext，車子衝到窗戶下面一段就淡出（不會開進窗戶那一段）
-// 顯示與碰撞：把每一格解碼成小圖＋碰撞遮罩（縮小 1/4），用 canvas 逐格畫、逐格判定；
-//   瀏覽器不支援 ImageDecoder 時，改用一般 <img> 播 GIF，碰撞用每台車的 boxes 方框
+// 顯示與碰撞：車子只有一張 PNG，照 cfg.path 的路線用程式移動（每一格之間會內插，開起來很滑順）；
+//   碰撞用車子 PNG 的透明度判定（不是方框）
 const SC_LIST = LEVEL.supercars || [];
 const SC_REF_W = 1728; // scale 的基準：畫布每 1px 在 1728 寬的畫面上是 scale px（兩台車一樣大）
-const SC_GIF_FRAME_MS = 30; // 備援用 <img> 直接播 GIF 時，瀏覽器照 GIF 原本的速度播（改不了）
 const SC_FADE = 220; // clipToNext 時，淡出的長度（畫布像素）
 
 // 每台車的狀態
+// 有蛇行的車：照新的路線重新量每一格車子的範圍（boxes）和左右範圍（pathX），找位置時才不會開出塔身
+SC_LIST.forEach(function (cfg) {
+  if (!cfg.snake || !cfg.path) return;
+  const fake = { cfg: cfg };
+  const P = cfg.path;
+  const boxes = [];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  const idle = ((cfg.snake.idleDeg || 0) * Math.PI) / 180;
+  for (let t = P[0][0]; t <= P[P.length - 1][0]; t += 1) {
+    const pose = supercarPose(fake, t, 0);
+    if (!pose) continue;
+    const a = Math.abs(pose.a) + idle; // 停車時會抖：用最歪的角度量
+    const hw =
+      (Math.abs(Math.cos(a)) * cfg.carW + Math.abs(Math.sin(a)) * cfg.carH) / 2;
+    const hh =
+      (Math.abs(Math.sin(a)) * cfg.carW + Math.abs(Math.cos(a)) * cfg.carH) / 2;
+    const cx = pose.x + cfg.carW / 2;
+    const cy = pose.y + cfg.carH / 2;
+    const l = Math.max(0, cx - hw);
+    const r = Math.min(cfg.w, cx + hw);
+    const top = Math.max(0, cy - hh);
+    const bot = Math.min(cfg.h, cy + hh);
+    if (bot <= top || r <= l) continue;
+    boxes.push([
+      t,
+      Math.round(l),
+      Math.round(r),
+      Math.round(top),
+      Math.round(bot),
+    ]);
+    minX = Math.min(minX, l);
+    maxX = Math.max(maxX, r);
+  }
+  cfg.boxes = boxes;
+  cfg.pathX = [Math.floor(minX), Math.ceil(maxX)];
+});
+
 const supercars = SC_LIST.map(function (cfg, i) {
   return {
     cfg: cfg,
@@ -2498,52 +3566,22 @@ const supercars = SC_LIST.map(function (cfg, i) {
     frameMs: 30 / (cfg.speed || 1), // speed 越小開越慢（1 = 原速）
     place: null, // { left, bottom, w, h, s, clipY }：畫布在世界裡的位置（left 是畫面 x）；clipY = 畫布上面切掉多少（畫布像素）
     el: null,
-    ctx: null,
-    frames: [],
+    img: null, // 車子的 <img>
+    mask: null, // 車子的碰撞遮罩（透明度，縮小 1/2）
     ready: false,
     failed: false,
-    fallback: false,
     start: 0,
-    lastFrame: -1,
-    lastLoop: -1,
     lastCheck: -1,
-    // 只跑一次：角色快到那段高度才發車（triggered），開到「最後一格還看得到完整車身」就停住（freezeIdx）
+    // 只跑一次：角色快到那段高度才發車（triggered），開到「整台車還看得到」的最後位置就停住（freezeT）
     triggered: false,
-    freezeIdx: -1,
+    freezeT: null,
+    lastT: null,
   };
 });
 
 // 發車時機：車子開進來的那個高度，進到畫面下方 35% 以上（角色看得到車子往上衝）
 const SC_TRIGGER_VIEW = 0.35;
 
-// 找「最後一格完整車身」：車子沒有被畫布頂（或淡出的地方）切到、車身高度還是完整的最後一格
-// tops[i] / bottoms[i]：第 i 格車子的上下（畫布像素），沒有車 = null
-function supercarFindFreeze(car, tops, bottoms) {
-  const limit =
-    (car.place && car.place.clipY ? car.place.clipY + SC_FADE : 0) + 4;
-  let maxH = 0;
-  for (let i = 0; i < tops.length; i++) {
-    if (tops[i] !== null) maxH = Math.max(maxH, bottoms[i] - tops[i]);
-  }
-  let last = -1;
-  for (let i = 0; i < tops.length; i++) {
-    if (tops[i] === null) continue;
-    if (tops[i] >= limit && bottoms[i] - tops[i] >= maxH * 0.92) last = i;
-  }
-  return last;
-}
-
-// 還沒解碼好時（或瀏覽器不支援逐格解碼）：用 boxes 先算一個停車格
-function supercarFreezeFromBoxes(car) {
-  const n = car.cfg.frames;
-  const tops = new Array(n).fill(null);
-  const bottoms = new Array(n).fill(null);
-  car.cfg.boxes.forEach(function (b) {
-    tops[b[0]] = b[3];
-    bottoms[b[0]] = b[4];
-  });
-  return supercarFindFreeze(car, tops, bottoms);
-}
 let supercarReady = false; // 第一台車解碼好了沒（測試用）
 
 // 跑車路線左右範圍（畫面 x）
@@ -2711,7 +3749,7 @@ function placeOneSupercar(car) {
               "）" +
               (clipY ? "，上面淡出 " + clipY + " 畫布 px" : ""),
           );
-          if (car.freezeIdx < 0) car.freezeIdx = supercarFreezeFromBoxes(car);
+          car.freezeT = supercarFreezeT(car);
           createSupercarElement(car);
           return;
         }
@@ -2721,24 +3759,201 @@ function placeOneSupercar(car) {
   console.warn("找不到放跑車的位置（" + cfg.src + "），這一局沒有這台車");
 }
 
+// 排氣管噴火（很中二）：開的時候一直噴；停下來之後一陣一陣地「轟——」冒火，像在催油門
+//   pipes：兩根排氣管在車子圖片寬度的幾成（左、右）；top：火從車子圖片高度的幾成開始（車尾）
+//   w / len：火的寬、最長多長（車子圖片寬、高的幾成）
+//   idleEvery：停好之後隔多久噴一次（毫秒，會隨機加減一點）；burstMs：一次噴多久
+//   stepMs：一格一格動（手繪 2D 感，和人物跳跳一樣每秒 12 張）
+const SC_FLAME = {
+  pipes: [0.27, 0.73],
+  top: 0.955,
+  w: 0.34,
+  len: 0.5,
+  idleEvery: 1500,
+  burstMs: 650,
+  stepMs: 83,
+};
+// 火的樣子：和角色一樣的手繪風——粗黑描邊、有點歪歪的折線、平塗顏色；胖胖圓圓、下面分三條小火舌（尖端朝下）
+// 每種顏色先畫好 3 張（每張描邊抖得不一樣、火舌長短不一樣），噴的時候一張一張換，像手繪動畫
+const SC_FLAME_COLORS = {
+  orange: { outer: "#ff7a1f", mid: "#ffd84a", core: "#fff8d6" },
+  blue: { outer: "#2f6dff", mid: "#7fd6ff", core: "#effcff" }, // 中二的藍色火焰
+};
+const SC_FLAME_FRAMES = 3;
+function scFlameSvg(colors, seed) {
+  let r = seed * 9301 + 49297;
+  function rand() {
+    r = (r * 9301 + 49297) % 233280;
+    return r / 233280;
+  }
+  function wob(pts, amt) {
+    return (
+      pts
+        .map(function (p, i) {
+          const x = p[0] + (rand() * 2 - 1) * amt;
+          const y = p[1] + (rand() * 2 - 1) * amt;
+          return (i ? "L" : "M") + x.toFixed(1) + " " + y.toFixed(1);
+        })
+        .join(" ") + " Z"
+    );
+  }
+  // 三條火舌的長度每張不一樣（中間最長）
+  const tl = 112 + rand() * 14;
+  const tm = 146 + rand() * 12;
+  const tr = 112 + rand() * 14;
+  const sway = (rand() * 2 - 1) * 5; // 整條火往左或往右甩一點
+  const outer = [
+    [16, 6],
+    [33, 1],
+    [50, 3],
+    [67, 1],
+    [84, 6],
+    [93, 22],
+    [96, 42],
+    [91, 62],
+    [83, 78],
+    [87, 96],
+    [80 + sway, tr],
+    [70, 100],
+    [63, 114],
+    [57 + sway, 132],
+    [50 + sway, tm],
+    [43 + sway, 132],
+    [37, 114],
+    [30, 100],
+    [20 + sway, tl],
+    [13, 96],
+    [17, 78],
+    [9, 62],
+    [4, 42],
+    [7, 22],
+  ];
+  const mid = [
+    [28, 10],
+    [50, 7],
+    [72, 10],
+    [80, 28],
+    [78, 50],
+    [70, 68],
+    [62 + sway, 92],
+    [50 + sway, tm - 30],
+    [38 + sway, 92],
+    [30, 68],
+    [22, 50],
+    [20, 28],
+  ];
+  const core = [
+    [38, 12],
+    [50, 10],
+    [62, 12],
+    [64, 30],
+    [58, 48],
+    [50 + sway, 66],
+    [42, 48],
+    [36, 30],
+  ];
+  // 旁邊蹦出來的小火花（菱形）
+  let sparks = "";
+  for (let k = 0; k < 2; k++) {
+    const sx = 10 + rand() * 80;
+    const sy = 95 + rand() * 50;
+    const sz = 4 + rand() * 4;
+    sparks +=
+      '<path d="M' +
+      sx +
+      " " +
+      (sy - sz) +
+      " L" +
+      (sx + sz) +
+      " " +
+      sy +
+      " L" +
+      sx +
+      " " +
+      (sy + sz) +
+      " L" +
+      (sx - sz) +
+      " " +
+      sy +
+      ' Z" fill="' +
+      colors.mid +
+      '" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/>';
+  }
+  return (
+    '<svg viewBox="-6 -4 112 166" preserveAspectRatio="none">' +
+    '<path d="' +
+    wob(outer, 1.6) +
+    '" fill="' +
+    colors.outer +
+    '" stroke="#111" stroke-width="2.5" stroke-linejoin="round"/>' +
+    '<path d="' +
+    wob(mid, 1.4) +
+    '" fill="' +
+    colors.mid +
+    '"/>' +
+    '<path d="' +
+    wob(core, 1) +
+    '" fill="' +
+    colors.core +
+    '"/>' +
+    sparks +
+    "</svg>"
+  );
+}
+const SC_FLAME_SVGS = {};
+Object.keys(SC_FLAME_COLORS).forEach(function (name) {
+  SC_FLAME_SVGS[name] = [];
+  for (let i = 0; i < SC_FLAME_FRAMES; i++)
+    SC_FLAME_SVGS[name].push(
+      scFlameSvg(SC_FLAME_COLORS[name], i + 1 + name.length * 7),
+    );
+});
+// 每一格：火多長（0 = 沒火）。開的時候一直噴；停好之後一陣一陣噴，噴的時候車子抖一下
+function updateSupercarFlames(car, t, now, pos, k) {
+  const running = t < car.freezeT;
+  const step = Math.floor(now / SC_FLAME.stepMs);
+  let len = 0;
+  let shake = 0;
+  if (running) {
+    len = 1;
+  } else {
+    if (!car.nextBurst) car.nextBurst = now + 300; // 停下來 0.3 秒後第一次噴
+    const p = (now - car.nextBurst) / SC_FLAME.burstMs;
+    if (p >= 1) {
+      car.nextBurst = now + SC_FLAME.idleEvery * (0.7 + Math.random() * 0.6);
+    } else if (p >= 0) {
+      len = p < 0.15 ? 0.4 + (p / 0.15) * 0.8 : 1.2 * (1 - (p - 0.15) / 0.85);
+      shake = 1;
+    }
+  }
+  // 一格一格換：每格長度、左右翻一下，看起來像火在跳
+  if (step !== car.lastFlameStep) {
+    car.lastFlameStep = step;
+    car.flames.forEach(function (f) {
+      const flick = len > 0 ? len * (0.85 + Math.random() * 0.25) : 0;
+      // 換下一張畫（不會連續兩格同一張）
+      let n = Math.floor(Math.random() * (f.frames.length - 1));
+      if (n >= f.cur) n++;
+      f.frames.forEach(function (svg, i) {
+        svg.style.display = i === n ? "block" : "none";
+      });
+      f.cur = n;
+      f.style.opacity = flick > 0.05 ? "1" : "0";
+      // 火越長也越胖一點；一直都是圓滾滾的
+      f.style.transform =
+        "translateX(-50%) scale(" + (0.75 + flick * 0.3) + "," + flick + ")";
+    });
+    car.shakeX = shake ? (Math.random() * 2 - 1) * 3 : 0;
+    car.shakeY = shake ? (Math.random() * 2 - 1) * 2 : 0;
+  }
+  return shake ? { x: car.shakeX || 0, y: car.shakeY || 0 } : { x: 0, y: 0 };
+}
+
 function createSupercarElement(car) {
   const cfg = car.cfg;
   const p = car.place;
-  car.fallback = !car.ready && (!("ImageDecoder" in window) || car.failed);
-  if (!car.fallback) {
-    // 用 canvas 一格一格畫，碰撞和畫面永遠是同一格。
-    // 還沒解碼完之前 canvas 是空的：車子不出現，也不會撞人
-    car.el = document.createElement("canvas");
-    car.el.width = cfg.w;
-    car.el.height = cfg.h;
-    car.ctx = car.el.getContext("2d");
-  } else {
-    // 備援：瀏覽器不支援逐格解碼，直接播 GIF；圖載好的那一刻才開始計時，方框碰撞才對得上
-    car.ctx = null;
-    car.el = document.createElement("img");
-    // （這個模式 GIF 會一直重播，沒辦法停在最後一格；發車前先藏起來）
-    car.el.style.visibility = "hidden";
-  }
+  // 外框：跟原本 GIF 的畫布一樣大（cfg.w × cfg.h），只負責位置和上面的淡出；車子是裡面的一張 PNG，用程式移動
+  car.el = document.createElement("div");
   car.el.className = "supercar-event";
   car.el.style.left = p.left + "px";
   car.el.style.bottom = p.bottom + "px";
@@ -2753,127 +3968,81 @@ function createSupercarElement(car) {
     car.el.style.webkitMaskImage = mask;
     car.el.style.maskImage = mask;
   }
+  // 車子本體：外層 div（程式移動、轉向）裡面放排氣管的火 ＋ 車子圖片
+  car.img = document.createElement("div");
+  car.img.className = "supercar-car";
+  car.img.style.width = (cfg.carW / cfg.w) * 100 + "%";
+  car.img.style.height = (cfg.carH / cfg.h) * 100 + "%";
+  car.img.style.visibility = "hidden"; // 發車前看不到
+  car.flames = SC_FLAME.pipes.map(function (x) {
+    const f = document.createElement("div");
+    f.className = "supercar-flame";
+    f.style.left = x * 100 + "%";
+    f.style.top = SC_FLAME.top * 100 + "%";
+    f.style.width = SC_FLAME.w * 100 + "%";
+    f.style.height = SC_FLAME.len * 100 + "%";
+    // 幾張火的畫都先放好，一次只顯示一張
+    f.innerHTML = SC_FLAME_SVGS[cfg.flame || "orange"].join("");
+    f.frames = Array.prototype.slice.call(f.children);
+    f.cur = -1;
+    car.img.appendChild(f);
+    return f;
+  });
+  const body = document.createElement("img");
+  body.className = "supercar-body";
+  body.src = cfg.src;
+  body.alt = "";
+  car.img.appendChild(body);
+  car.nextBurst = 0;
+  car.lastFlameStep = -1;
+  car.el.appendChild(car.img);
   planeLayer.appendChild(car.el);
-  car.lastFrame = -1;
+  car.lastT = null;
   car.lastCheck = -1;
-  if (car.triggered) startSupercarRun(car); // 解碼失敗換成 <img> 時，已經發車的就照樣開
 }
 
 // 發車：從第 0 格開始跑（只跑一次）
 function startSupercarRun(car) {
   car.triggered = true;
   car.start = performance.now();
-  car.lastFrame = -1;
+  car.lastT = null;
   car.lastCheck = -1;
-  if (car.fallback && car.el) {
-    car.el.src = car.cfg.src + "?run=" + Date.now(); // 重新載入，GIF 才會從第一格開始
-    car.el.style.visibility = "";
-  }
   if (timerRunning && !endingStarted) playSound(car.cfg.sound || "supercar");
 }
 
-// 解碼每一格：只留車子那一小塊圖，加上碰撞遮罩（縮小 1/4）
-async function loadOneSupercar(car) {
+// 車子的碰撞遮罩：PNG 載好後讀一次透明度（縮小 1/2），之後每一格都用同一張，只是位置不同
+function loadOneSupercar(car) {
   const cfg = car.cfg;
-  if (!("ImageDecoder" in window)) return;
-  try {
-    const res = await fetch(cfg.src);
-    if (!res.ok) throw new Error(cfg.src + " 找不到");
-    const decoder = new ImageDecoder({
-      data: await res.arrayBuffer(),
-      type: "image/gif",
-    });
-    await decoder.tracks.ready;
-    await decoder.completed;
-    const count = decoder.tracks.selectedTrack.frameCount;
-    const MW = Math.round(cfg.w / 4);
-    const MH = Math.round(cfg.h / 4);
-    const mc = document.createElement("canvas");
-    mc.width = MW;
-    mc.height = MH;
-    const mctx = mc.getContext("2d", { willReadFrequently: true });
-    const frames = [];
-    for (let i = 0; i < count; i++) {
-      const r = await decoder.decode({ frameIndex: i });
-      const bmp = await createImageBitmap(r.image);
-      r.image.close();
-      mctx.clearRect(0, 0, MW, MH);
-      mctx.drawImage(bmp, 0, 0, MW, MH);
-      const data = mctx.getImageData(0, 0, MW, MH).data;
-      let x0 = MW,
-        y0 = MH,
-        x1 = -1,
-        y1 = -1;
+  return new Promise(function (resolve) {
+    const img = new Image();
+    img.onload = function () {
+      const MW = Math.max(1, Math.round(cfg.carW / 2));
+      const MH = Math.max(1, Math.round(cfg.carH / 2));
+      const c = document.createElement("canvas");
+      c.width = MW;
+      c.height = MH;
+      const cx = c.getContext("2d", { willReadFrequently: true });
+      cx.drawImage(img, 0, 0, MW, MH);
+      const data = cx.getImageData(0, 0, MW, MH).data;
       const mask = new Uint8Array(MW * MH);
-      for (let q = 0; q < mask.length; q++) {
-        const al = data[q * 4 + 3];
-        mask[q] = al;
-        if (al > 20) {
-          const px = q % MW;
-          const py = (q / MW) | 0;
-          if (px < x0) x0 = px;
-          if (px > x1) x1 = px;
-          if (py < y0) y0 = py;
-          if (py > y1) y1 = py;
-        }
-      }
-      if (x1 < 0) {
-        bmp.close();
-        frames.push(null);
-        continue;
-      }
-      const cx = Math.max(0, x0 * 4 - 8);
-      const cy = Math.max(0, y0 * 4 - 8);
-      const cw = Math.min(cfg.w - cx, (x1 + 1) * 4 + 8 - cx);
-      const ch = Math.min(cfg.h - cy, (y1 + 1) * 4 + 8 - cy);
-      frames.push({
-        bmp: await createImageBitmap(bmp, cx, cy, cw, ch),
-        x: cx,
-        y: cy,
-        mask: mask,
-        top: y0 * 4, // 車子上下（畫布像素）：找停車格用
-        bottom: (y1 + 1) * 4,
-      });
-      bmp.close();
-    }
-    car.frames = frames;
-    car.mw = MW;
-    car.mh = MH;
-    car.freezeIdx = supercarFindFreeze(
-      car,
-      frames.map(function (f) {
-        return f ? f.top : null;
-      }),
-      frames.map(function (f) {
-        return f ? f.bottom : null;
-      }),
-    );
-    car.ready = true;
-    if (car === supercars[0]) supercarReady = true;
-    console.log(
-      "跑車解碼完成（" + cfg.src + "）：",
-      count,
-      "格，停在第",
-      car.freezeIdx,
-      "格",
-    );
-    car.lastFrame = -1;
-    car.lastCheck = -1;
-  } catch (e) {
-    console.error(
-      "跑車 GIF 解碼失敗（" + cfg.src + "；若用 file:// 開啟請改用本機伺服器）",
-      e,
-    );
-    car.failed = true;
-    if (car.el && car.el.tagName === "CANVAS") {
-      const old = car.el;
-      createSupercarElement(car);
-      old.remove();
-    }
-  }
+      for (let q = 0; q < mask.length; q++) mask[q] = data[q * 4 + 3];
+      car.mask = mask;
+      car.mw = MW;
+      car.mh = MH;
+      car.ready = true;
+      if (car === supercars[0]) supercarReady = true;
+      resolve();
+    };
+    img.onerror = function () {
+      console.error("跑車圖片載入失敗（" + cfg.src + "），這台車不會出現");
+      car.failed = true;
+      resolve();
+    };
+    img.src = cfg.src;
+  });
 }
 
-// 解碼順序：越早會碰到的車越先解碼（剛開局就出現的那台先）
+// 載入順序：越早會碰到的車越先載（剛開局就出現的那台先）
 async function loadSupercarFrames() {
   const order = supercars.slice().sort(function (a, b) {
     return (a.cfg.searchFrom || 0) - (b.cfg.searchFrom || 0);
@@ -2881,27 +4050,101 @@ async function loadSupercarFrames() {
   for (let i = 0; i < order.length; i++) await loadOneSupercar(order[i]);
 }
 
-function supercarFrameMs(car) {
-  return car.fallback ? SC_GIF_FRAME_MS : car.frameMs;
-}
-function supercarFrameCount(car) {
-  return car.ready ? car.frames.length : car.cfg.frames;
-}
-// 現在是第幾格：還沒發車 = -1；開到停車格之後就一直停在那一格（只跑一次）
-function supercarFrameIndex(car, now) {
-  if (!car.triggered) return -1;
-  const ms = supercarFrameMs(car);
-  const idx = Math.floor((now - car.start) / ms);
-  const stop = car.freezeIdx >= 0 ? car.freezeIdx : supercarFrameCount(car) - 1;
-  return Math.min(idx, stop);
+// 路線：cfg.path 每一筆是 [第幾格, 車子左上角 x, y]（畫布像素，照原本 GIF 量出來的），
+// 中間用內插，所以車子是滑順地開，不會一格一格跳。t 是「第幾格」，可以有小數
+function supercarPosAt(car, t) {
+  const P = car.cfg.path;
+  if (t < P[0][0] || t > P[P.length - 1][0]) return null;
+  for (let i = 1; i < P.length; i++) {
+    if (t <= P[i][0]) {
+      const a = P[i - 1];
+      const b = P[i];
+      const k = (t - a[0]) / (b[0] - a[0]);
+      return { x: a[1] + (b[1] - a[1]) * k, y: a[2] + (b[2] - a[2]) * k };
+    }
+  }
+  return null;
 }
 
-// 每個 frame：每台車畫目前這一格；車子剛開進來、而且角色在附近時，播引擎聲
+// 車子在第 t 格的樣子：位置（左上角，畫布 px）＋ 車頭角度 a（弧度，0 = 朝上，正的 = 往右轉）
+// 原本的路線再加上左右扭（蛇行）；now 有給、而且已經停好時，車頭會左右抖（很白痴地等你）
+const SC_STRAIGHTEN = 10; // 停車前幾格開始慢慢擺正（扭動越來越小，停下來時車頭朝正上方）
+function supercarSnakeOffset(cfg, t, freezeT) {
+  const P = cfg.path;
+  const u = (t - P[0][0]) / (P[P.length - 1][0] - P[0][0]);
+  let env = 1;
+  if (freezeT !== null && freezeT !== undefined) {
+    const e = Math.max(0, Math.min(1, (freezeT - t) / SC_STRAIGHTEN));
+    env = e * e * (3 - 2 * e);
+  }
+  return cfg.snake.amp * env * Math.sin(u * Math.PI * 2 * cfg.snake.waves);
+}
+function supercarPose(car, t, now) {
+  const cfg = car.cfg;
+  const base = supercarPosAt(car, t);
+  if (!base) return null;
+  if (!cfg.snake) return { x: base.x, y: base.y, a: 0 };
+  const fz = car.freezeT;
+  const x = base.x + supercarSnakeOffset(cfg, t, fz);
+  // 車頭方向：看前後一點點的位置往哪裡走
+  const P = cfg.path;
+  const t0 = Math.max(P[0][0], t - 0.4);
+  const t1 = Math.min(P[P.length - 1][0], t + 0.4);
+  const p0 = supercarPosAt(car, t0);
+  const p1 = supercarPosAt(car, t1);
+  let a = 0;
+  if (p0 && p1) {
+    const dx =
+      p1.x +
+      supercarSnakeOffset(cfg, t1, fz) -
+      (p0.x + supercarSnakeOffset(cfg, t0, fz));
+    const dy = p1.y - p0.y;
+    if (Math.abs(dx) + Math.abs(dy) > 0.5) a = Math.atan2(dx, -dy);
+  }
+  const lim = (55 * Math.PI) / 180;
+  a = Math.max(-lim, Math.min(lim, a));
+  if (cfg.snake.turn !== undefined) a *= cfg.snake.turn;
+  if (fz !== null && fz !== undefined && t >= fz) {
+    a = 0; // 停好了：車頭擺正
+  }
+  if (now && cfg.snake.idleDeg && fz !== null && fz !== undefined && t >= fz) {
+    // 停好了：車頭左右抖（每秒約 2.5 下）
+    a += (((cfg.snake.idleDeg || 0) * Math.PI) / 180) * Math.sin(now / 64);
+  }
+  return { x: x, y: base.y, a: a };
+}
+
+// 停車的時間點：車頭開到畫布頂（或淡出的地方）前就停住，整台車都看得到
+function supercarFreezeT(car) {
+  const P = car.cfg.path;
+  const limit =
+    (car.place && car.place.clipY ? car.place.clipY + SC_FADE : 0) +
+    (car.cfg.snake ? 45 : 4); // 有蛇行：車子會歪，多留一點才不會被切到
+  for (let i = 1; i < P.length; i++) {
+    if (P[i][2] < limit) {
+      const a = P[i - 1];
+      const b = P[i];
+      if (a[2] < limit) return a[0];
+      return a[0] + ((a[2] - limit) / (a[2] - b[2])) * (b[0] - a[0]);
+    }
+  }
+  return P[P.length - 1][0];
+}
+
+// 現在開到第幾格（可以有小數）：還沒發車 = -1；開到停車點之後就一直停在那裡（只跑一次）
+function supercarFrameIndex(car, now) {
+  if (!car.triggered) return -1;
+  const t = (now - car.start) / car.frameMs;
+  if (car.freezeT === undefined || car.freezeT === null)
+    car.freezeT = supercarFreezeT(car);
+  return Math.min(t, car.freezeT);
+}
+
+// 每個 frame：把車子移到現在的位置
 function updateSupercar() {
   const now = performance.now();
   supercars.forEach(function (car) {
-    if (!car.el || !car.el.isConnected) return;
-    if (!car.ready && !car.fallback) return; // 還在解碼：先不出現
+    if (!car.el || !car.el.isConnected || !car.ready) return;
     // 還沒發車：等計時開始、而且角色快到那段高度（車子開進來的地方進到畫面裡）
     if (!car.triggered) {
       if (!timerRunning || endingStarted) return;
@@ -2912,17 +4155,28 @@ function updateSupercar() {
         return;
       startSupercarRun(car);
     }
-    const idx = supercarFrameIndex(car, now);
-    if (!car.ctx || idx < 0 || idx === car.lastFrame) return;
-    car.ctx.clearRect(0, 0, car.cfg.w, car.cfg.h);
-    const f = car.frames[idx];
-    if (f) car.ctx.drawImage(f.bmp, f.x, f.y);
-    car.lastFrame = idx;
+    const t = supercarFrameIndex(car, now);
+    const pos = supercarPose(car, t, now);
+    if (!pos) {
+      car.img.style.visibility = "hidden";
+      return;
+    }
+    const k = car.place.w / car.cfg.w;
+    const jig = updateSupercarFlames(car, t, now, pos, k); // 排氣管噴火（停好之後噴的時候車子抖一下）
+    car.img.style.visibility = "";
+    car.img.style.transform =
+      "translate(" +
+      (pos.x * k + jig.x) +
+      "px," +
+      (pos.y * k + jig.y) +
+      "px) rotate(" +
+      pos.a +
+      "rad)";
   });
 }
 
-// 角色有沒有碰到任何一台車：檢查「當下這一格」，以及上次檢查之後跳過的格子
-// （畫面卡一下時車子會一次跳好幾格，只看當下那格可能剛好穿過角色）
+// 角色有沒有碰到任何一台車：檢查「當下的位置」，以及上次檢查之後跳過的那一段
+// （畫面卡一下時車子會一次跑很遠，只看當下可能剛好穿過角色）
 function checkSupercarCollision(playerRect) {
   // 身體判定框：左右各內縮 12%、上下各 6%（角色圖四周有一點透明邊）
   const left = playerRect.left + playerRect.width * 0.12;
@@ -2931,60 +4185,59 @@ function checkSupercarCollision(playerRect) {
   const bottom = playerRect.bottom - playerRect.height * 0.06;
   const now = performance.now();
   return supercars.some(function (car) {
-    if (!car.el || !car.el.isConnected) return false;
-    if (!car.ready && !car.fallback) return false; // 還在解碼，車子還沒出現
+    if (!car.el || !car.el.isConnected || !car.ready) return false;
     const rect = car.el.getBoundingClientRect();
     if (rect.width === 0) return false;
-    const idx = supercarFrameIndex(car, now);
-    if (idx < 0) return false; // 還沒發車
-    let from = idx;
-    if (car.lastCheck >= 0 && idx > car.lastCheck && idx - car.lastCheck <= 6) {
-      from = car.lastCheck + 1; // 中間跳過的格子也補檢查（最多 6 格）
+    const t = supercarFrameIndex(car, now);
+    if (t < 0) return false; // 還沒發車
+    let from = t;
+    if (car.lastCheck >= 0 && t > car.lastCheck && t - car.lastCheck <= 6) {
+      from = car.lastCheck; // 中間跳過的那一段也補檢查（最多 6 格）
     }
-    car.lastCheck = idx;
-    for (let i = from; i <= idx; i++) {
-      if (supercarFrameHits(car, i, rect, left, right, top, bottom))
+    car.lastCheck = t;
+    for (let s = from; ; s = Math.min(t, s + 0.5)) {
+      if (supercarFrameHits(car, s, now, rect, left, right, top, bottom))
         return true;
+      if (s >= t) break;
     }
-    return false; // 停住之後 idx 一直是停車格：碰到照樣算失敗
+    return false; // 停住之後一直在停車點：碰到照樣算失敗
   });
 }
 
-function supercarFrameHits(car, idx, rect, left, right, top, bottom) {
+function supercarFrameHits(car, t, now, rect, left, right, top, bottom) {
   const cfg = car.cfg;
+  const pos = supercarPose(car, t, now);
+  if (!pos) return false;
   // 上面淡出的地方不算（淡到一半以上才算碰到）
-  const clipScreenY =
-    rect.top + ((car.place.clipY + SC_FADE / 2) / cfg.h) * rect.height;
-  if (car.place.clipY) top = Math.max(top, clipScreenY);
-  if (bottom <= top) return false;
-  if (!car.ready) {
-    // 備援：用量好的方框（找最接近的一格）
-    let box = null;
-    for (let i = 0; i < cfg.boxes.length; i++) {
-      if (Math.abs(cfg.boxes[i][0] - idx) <= 1) box = cfg.boxes[i];
-    }
-    if (!box) return false;
-    const k = rect.width / cfg.w;
-    return (
-      right > rect.left + box[1] * k &&
-      left < rect.left + box[2] * k &&
-      bottom > rect.top + box[3] * k &&
-      top < rect.top + box[4] * k
-    );
-  }
-  const f = car.frames[idx];
-  if (!f) return false;
+  const k = rect.width / cfg.w;
+  if (car.place.clipY)
+    top = Math.max(top, rect.top + (car.place.clipY + SC_FADE / 2) * k);
+  // 車子中心（畫面 px）；車子會轉，所以先用「轉起來最大的圓」粗篩
+  const cw = cfg.carW * k;
+  const chh = cfg.carH * k;
+  const ccx = rect.left + (pos.x + cfg.carW / 2) * k;
+  const ccy = rect.top + (pos.y + cfg.carH / 2) * k;
+  const R = Math.hypot(cw, chh) / 2;
+  const boxL = Math.max(left, ccx - R, rect.left);
+  const boxR = Math.min(right, ccx + R, rect.right);
+  const boxT = Math.max(top, ccy - R, rect.top);
+  const boxB = Math.min(bottom, ccy + R, rect.bottom);
+  if (boxR <= boxL || boxB <= boxT) return false;
+  // 角色範圍裡每隔 3px 取一點，轉回車子自己的方向，看那一點有沒有車
   const MW = car.mw;
   const MH = car.mh;
-  const sx = Math.max(0, Math.floor(((left - rect.left) / rect.width) * MW));
-  const sy = Math.max(0, Math.floor(((top - rect.top) / rect.height) * MH));
-  const ex = Math.min(MW, Math.ceil(((right - rect.left) / rect.width) * MW));
-  const ey = Math.min(MH, Math.ceil(((bottom - rect.top) / rect.height) * MH));
-  if (ex <= sx || ey <= sy) return false;
-  for (let y = sy; y < ey; y++) {
-    const row = y * MW;
-    for (let x = sx; x < ex; x++) {
-      if (f.mask[row + x] > 20) return true;
+  const cos = Math.cos(pos.a);
+  const sin = Math.sin(pos.a);
+  for (let y = boxT; y < boxB; y += 3) {
+    for (let x = boxL; x < boxR; x += 3) {
+      const dx = x - ccx;
+      const dy = y - ccy;
+      const lx = dx * cos + dy * sin + cw / 2;
+      const ly = -dx * sin + dy * cos + chh / 2;
+      if (lx < 0 || ly < 0 || lx >= cw || ly >= chh) continue;
+      const mx = Math.floor((lx / cw) * MW);
+      const my = Math.floor((ly / chh) * MH);
+      if (car.mask[my * MW + mx] > 20) return true;
     }
   }
   return false;
@@ -4461,15 +5714,19 @@ function checkCoinCollision() {
       coin.collected = true;
       spawnCoinPop(coin.x, coin.y); // 亮晶晶 + 「波！」特效
       playCoinSound(); // 吃金幣音效（連續吃會越來越高音）
-      coin.element.style.backgroundImage = 'url("./img/coin_ate.gif")';
-      coin.element.style.backgroundSize = "contain";
-      coin.element.style.backgroundPosition = "center";
-      coin.element.style.backgroundRepeat = "no-repeat";
-      coin.element.style.transform = "scale(1.2)";
-
+      // 金幣本身：放大一下、淡掉就消失（不用 coin_ate.gif；亮晶晶和「波！」由 spawnCoinPop 負責）
+      const coinEl = coin.element;
+      coinEl.animate(
+        [
+          { transform: "scale(1)", opacity: 1 },
+          { transform: "scale(1.35)", opacity: 0.9, offset: 0.4 },
+          { transform: "scale(0.6)", opacity: 0 },
+        ],
+        { duration: 220, easing: "ease-out", fill: "forwards" },
+      );
       setTimeout(function () {
-        coin.element.remove();
-      }, 400);
+        coinEl.remove();
+      }, 230);
 
       collectedCoins = Math.min(totalCoins, collectedCoins + 1); // 最多 100 枚，到了就不再增加
       onCoinCombo(); // 2 秒內連吃 5 枚 → COMBO
@@ -4605,6 +5862,7 @@ function playLoseAnimation() {
   document.body.appendChild(loseImage);
 
   // 原本的角色整個隱藏，由摔落動畫接手
+  clearPlayerJumpPuppet();
   player.style.backgroundImage = "none";
   player.style.visibility = "hidden";
 
@@ -4614,48 +5872,146 @@ function playLoseAnimation() {
 }
 
 // 【結尾畫面】「強者的殞落」文字 + replay 按鈕
-// loseCaption.gif：目前總長 3.75 秒（125 幀 × 30ms），最後兩格幾乎是空的，
-// 而且 GIF 設成無限循環：播到 3.75 秒會馬上跳回第一格（整行字又出現），
-// 所以一定要在「跳回去之前」就移除，不然會閃一下（之前設 3800 就是這樣閃的）。
-// 換 GIF 時，這個數字要改成「新 GIF 的總長 − 60」左右
-const LOSE_CAPTION_REMOVE_MS = 3690; // 文字動畫播完、移除的時間（從文字開始播放算）
+// 不用 GIF 了：五個字各一張圖（img/loseTitle01.png～05.png），照原本 loseCaption.gif 的位置排好，用程式動：
+//   先整行站著約 1 秒 → 一個字一個字從左到右：歪一下 → 俐落地掉出畫面（每個字間隔 0.35 秒）
+// 座標是原本 GIF 的畫面座標（1728×1117，和遊戲畫面一樣「蓋滿」縮放）
+const LOSE_TITLE_CHARS = [
+  {
+    src: "./img/loseTitle01.png",
+    cx: 481,
+    cy: 375,
+    h: 276,
+    fallAt: 1450,
+    dir: -1,
+  }, // 強
+  {
+    src: "./img/loseTitle02.png",
+    cx: 655,
+    cy: 378,
+    h: 273,
+    fallAt: 1800,
+    dir: 1,
+  }, // 者
+  {
+    src: "./img/loseTitle03.png",
+    cx: 853,
+    cy: 377,
+    h: 274,
+    fallAt: 2150,
+    dir: -1,
+  }, // 的
+  {
+    src: "./img/loseTitle04.png",
+    cx: 1050,
+    cy: 378,
+    h: 269,
+    fallAt: 2500,
+    dir: 1,
+  }, // 殞
+  {
+    src: "./img/loseTitle05.png",
+    cx: 1250,
+    cy: 378,
+    h: 287,
+    fallAt: 2850,
+    dir: -1,
+  }, // 落
+];
+const LOSE_TITLE_W = 1728;
+const LOSE_TITLE_H = 1117;
+const LOSE_TITLE_TILT_MS = 150; // 掉之前先「歪一下」多久（只歪一次，不來回晃）
+const LOSE_TITLE_DROP_MS = 300; // 掉下去（掉出畫面）花多久
+const LOSE_CAPTION_REMOVE_MS = 3500; // 整段結束、移除的時間（之後出現 replay）；約 3.5 秒
 const REPLAY_EXTRA_DELAY_MS = 0; // 文字播完後，再等多久才出現 replay 按鈕（0 = 一播完就出現；想多停一下可以設 300～500）
 const REPLAY_IMG_DEFAULT = "./img/reolay_hover.png"; // 平常的按鈕圖片
 const REPLAY_IMG_ACTIVE = "./img/replay_active.png"; // 按下去時的按鈕圖片
 
 function showLoseCaption(endingScreen) {
-  const caption = document.createElement("img");
-  caption.classList.add("lose-caption");
+  const wrap = document.createElement("div");
+  wrap.className = "lose-title";
+  const imgs = LOSE_TITLE_CHARS.map(function (c) {
+    const img = document.createElement("img");
+    img.className = "lose-title-char";
+    img.alt = "";
+    img.draggable = false;
+    img.src = c.src;
+    img.style.height = (c.h / LOSE_TITLE_H) * 100 + "%";
+    img.style.left = (c.cx / LOSE_TITLE_W) * 100 + "%";
+    img.style.top = (c.cy / LOSE_TITLE_H) * 100 + "%";
+    wrap.appendChild(img);
+    return img;
+  });
 
-  // 等 GIF 的第一格解碼好再放進畫面，並從「真的開始播放」才計時移除，
-  // 這樣計時和 GIF 動畫才對得上（GIF 很大，直接放進去的話，動畫會比計時晚開始）
   let started = false;
   function startCaption() {
     if (started) return;
     started = true;
-    endingScreen.appendChild(caption);
-    playSound("loose"); // 失敗文字開始播放的同時播音樂
+    endingScreen.appendChild(wrap);
+    playSound("loose"); // 失敗文字出現的同時播音樂
 
-    // 文字動畫播完就移除：要在 GIF 循環回第一格之前（避免整行字閃回來）
-    // 移除的同時，replay 按鈕就出現
+    imgs.forEach(function (img, i) {
+      const c = LOSE_TITLE_CHARS[i];
+      const d = c.dir;
+      const dropStart = c.fallAt - LOSE_TITLE_DROP_MS;
+      const tiltStart = dropStart - LOSE_TITLE_TILT_MS;
+      const total = c.fallAt;
+      const base = "translate(-50%, -50%)";
+      // 站著 → 歪一下（一次）→ 直接掉出畫面
+      img.animate(
+        [
+          { transform: base + " rotate(0deg)", offset: 0 },
+          {
+            transform: base + " rotate(0deg)",
+            offset: tiltStart / total,
+            easing: "ease-out",
+          },
+          {
+            transform: base + " translateY(-3%) rotate(" + d * 12 + "deg)",
+            offset: dropStart / total,
+            easing: "cubic-bezier(0.55, 0, 0.9, 0.4)",
+          },
+          {
+            transform:
+              base +
+              " translate(" +
+              d * 18 +
+              "%, 330%) rotate(" +
+              d * 50 +
+              "deg)",
+            offset: 1,
+          },
+        ],
+        { duration: total, fill: "forwards" },
+      );
+      // 掉下去的「咻」
+      setTimeout(function () {
+        if (wrap.isConnected)
+          playSound("whoosh", { rate: 0.8 + i * 0.08, volume: 0.5 });
+      }, dropStart);
+    });
+
+    // 五個字都掉完就移除，replay 按鈕出現
     setTimeout(function () {
-      caption.remove();
+      wrap.remove();
       setTimeout(function () {
         showReplayButton(endingScreen);
       }, REPLAY_EXTRA_DELAY_MS);
       playLoopBgm("lose_bgm"); // 失敗音樂（loose）播完、文字消失時，背景音樂淡入（循環）
     }, LOSE_CAPTION_REMOVE_MS);
   }
-  caption.src = "./img/loseCaption.gif";
-  if (caption.decode) {
-    caption.decode().then(startCaption, startCaption);
-  } else {
-    startCaption();
-  }
+  // 五張字圖都準備好才一起出現
+  Promise.all(
+    imgs.map(function (img) {
+      return img.decode
+        ? img.decode().catch(function () {})
+        : Promise.resolve();
+    }),
+  ).then(startCaption);
   setTimeout(startCaption, 800); // 保險：解碼太久也不要讓文字一直不出現
 }
 
 function showReplayButton(endingScreen) {
+  playSound("replay_show"); // REPLAY 出現的音效（強者的殞落、單人結算、雙人結算都一樣）
   const button = document.createElement("button");
   button.classList.add("replay-button");
 
@@ -4682,12 +6038,21 @@ function showReplayButton(endingScreen) {
   });
 
   // 點擊：重新開始遊戲（重新載入頁面，所有狀態都會回到最初）
+  // 按下去的那一下會短暫換成 active 圖，放開馬上變回原本的樣子（不然重新載入前一直停在 active，看起來像卡住）
   button.addEventListener("click", function () {
     playSound("ui_click");
-    buttonImage.src = REPLAY_IMG_ACTIVE;
+    buttonImage.src = REPLAY_IMG_DEFAULT;
+    buttonImage.animate(
+      [
+        { transform: "scale(0.92)" },
+        { transform: "scale(1.06)", offset: 0.6 },
+        { transform: "scale(1)" },
+      ],
+      { duration: 220, easing: "ease-out" },
+    );
     setTimeout(function () {
       location.reload();
-    }, 200);
+    }, 240);
   });
 
   endingScreen.appendChild(button);
@@ -4721,13 +6086,17 @@ function findTopClimbY() {
 // 角色成功登頂：鎖住遊戲，在頂端跳一下
 function startWin() {
   if (winStarted || endingStarted) return;
+  // （登頂、結算畫面不能跳過；只有開場和「強者的殞落」可以點一下跳過）
   winStarted = true;
+  if (duoActive) duoWinner = activeSlot; // 雙人：記下誰先登頂
   stopTimer();
   saveCoinsToWallet();
 
   // 音效：停背景音樂、勝利音效、歡呼、跳躍彈簧聲
   stopBgm(0.3);
-  playSound("win_fanfare");
+  // 勝利音樂（只會有一軌）：登頂就開始，一直重複播到按 REPLAY；結算畫面直接接著這一軌（單人、雙人都一樣）
+  stopAllBgmExcept("win_fanfare"); // 其他背景音樂停掉
+  playFanfare({ loop: true });
   playSound("voice_win", { delay: 0.3 });
   const winCfg = CHARACTERS[currentCharacterId].win;
   playJumpBoings(
@@ -4754,14 +6123,29 @@ function startWin() {
     const k = winCfg.showH / winCfg.charH;
     const boxW = player.offsetWidth;
     const boxH = player.offsetHeight;
-    player.style.backgroundSize = winCfg.canvasW * k + "px auto";
-    player.style.backgroundPosition =
-      boxW / 2 -
-      winCfg.cx * k +
-      "px " +
-      (boxH - (winCfg.footLift || 0) - winCfg.bottom * k) +
-      "px";
-    player.style.backgroundImage = 'url("' + winCfg.src + '")';
+    if (winCfg.puppet) {
+      // 程式動畫：畫布放在和原本背景圖一樣的位置
+      setPlayerJumpPuppet(
+        winCfg,
+        {
+          width: winCfg.canvasW * k,
+          left: boxW / 2 - winCfg.cx * k,
+          top: boxH - (winCfg.footLift || 0) - winCfg.bottom * k,
+        },
+        true,
+      );
+    } else {
+      player.style.backgroundSize = winCfg.canvasW * k + "px auto";
+      player.style.backgroundPosition =
+        boxW / 2 -
+        winCfg.cx * k +
+        "px " +
+        (boxH - (winCfg.footLift || 0) - winCfg.bottom * k) +
+        "px";
+      player.style.backgroundImage = 'url("' + winCfg.src + '")';
+    }
+  } else if (CHARACTERS[currentCharacterId].introPuppet) {
+    setPlayerIntroPuppet(CHARACTERS[currentCharacterId], true);
   } else {
     player.style.backgroundImage = 'url("' + charJumpSrc() + '")';
   }
@@ -4787,27 +6171,147 @@ function startWin() {
 //       → 金幣數、使用時間、排名一個一個跳出來（日期一落地就寫上）→ 出現 replay 按鈕
 // 所有位置都用背景圖（和封面同一張 cover.gif，1728×1117）的像素座標，會跟著視窗一起縮放
 // 背景和封面一樣：cover.gif + 101、哈里發塔（只是照片，不能點、沒有 hover，見 addCoverTowersSnapshot）
-const SUCCESS_BG_SRC = "./img/cover.gif"; // 結算畫面背景（和封面同一張）
+const SUCCESS_BG_SRC = "./img/coverBg.jpg"; // 結算畫面背景（和封面同一張 coverBg.jpg；雲和草由 buildSceneDecor 畫）
 const SUCCESS_CERT_SRC = "./img/certificate.png"; // 獎狀（3034×3781，上面已經印好標籤）
 const SUCCESS_W = 1728;
 const SUCCESS_H = 1117;
 // 左下草地上的角色：位置、大小和封面上的人物一樣（中心 x 418、腳底 y 1059、高 737）
 const SUCCESS_CHAR = { centerX: 418, bottomY: 1059, height: 737 };
 // 每個角色用哪一張動畫，以及角色在那張 GIF 第一格裡的中心 x、腳底 y、身高（原始像素）
+// GIF 只播前面一段就從頭重播（跳過後面不動的部分）：每 ms 毫秒換一個新的 blob 網址
+// （同一個網址的 GIF 瀏覽器會共用動畫進度，換新網址才會從第一格開始）；img 被移除就停
+//   onRestart：GIF 每次從第一格開始播的時候呼叫（第一次、之後每次重播），給頭上的名字對齊動作用
+// ※ GIF 先整個下載、解碼好才放上去：大的 GIF 邊下載邊播，會比程式算的時間超前，名字就對不上
+function loopGifPart(img, src, ms, onRestart) {
+  const started = function () {
+    if (onRestart) onRestart();
+  };
+  fetch(src)
+    .then(function (r) {
+      if (!r.ok) throw new Error(r.status);
+      return r.blob();
+    })
+    .then(function (blob) {
+      let lastUrl = null;
+      function playOnce() {
+        if (lastUrl && !img.isConnected) {
+          URL.revokeObjectURL(lastUrl);
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        // 先在背景解碼好再換上去，換的那一下才不會閃一下空白
+        const pre = new Image();
+        pre.src = url;
+        const swap = function () {
+          if (lastUrl && !img.isConnected) return URL.revokeObjectURL(url);
+          img.src = url;
+          if (lastUrl) URL.revokeObjectURL(lastUrl);
+          lastUrl = url;
+          started();
+          if (ms) setTimeout(playOnce, ms);
+        };
+        (pre.decode ? pre.decode() : Promise.resolve()).then(swap, swap);
+      }
+      playOnce();
+    })
+    .catch(function () {
+      // 讀不到（例如用 file:// 開）：直接放原本的 GIF，照它自己的節奏播
+      img.addEventListener("load", started, { once: true });
+      img.src = src;
+    });
+}
+
+// 結算畫面的跳跳角色：有程式動畫的角色（she）用畫布，其他用 GIF（loopGifPart 重播）
+//   k：GIF 原始像素 → 背景圖像素；nameTag：頭上的名字（每一輪從頭對齊）
+function makeSuccessJumper(g, k, nameTag) {
+  let el;
+  if (g.puppet) {
+    const shown = (g.canvasW * k * window.innerWidth) / SUCCESS_W; // 大約顯示多寬（px）
+    el = makeJumpPuppet(
+      g,
+      (shown * (window.devicePixelRatio || 1)) / g.canvasW,
+      nameTag && nameTag.restart,
+    );
+  } else {
+    el = document.createElement("img");
+    el.alt = "";
+    loopGifPart(el, g.src, g.replayMs, nameTag && nameTag.restart);
+  }
+  el.className = "success-char";
+  return el;
+}
+
+// 結算畫面：跳跳的角色頭上顯示名字（白色 jf粉圓），跟著頭一起上下跳
+//   g.head：從 GIF 量出來的頭頂位置（每 stepMs 毫秒一個：和第一格比往上幾 px，GIF 原始像素）
+function addJumpNameTag(stage, g, k, centerX, bottomY, name) {
+  if (!g.head || !name) return null;
+  const H = g.head;
+  const tag = document.createElement("div");
+  tag.className = "success-name-tag";
+  tag.textContent = name;
+  const pctW = function (v) {
+    return (v / SUCCESS_W) * 100 + "%";
+  };
+  const pctH = function (v) {
+    return (v / SUCCESS_H) * 100 + "%";
+  };
+  tag.style.left = pctW(centerX + (H.cx0 - g.cx) * k);
+  tag.style.top = pctH(bottomY - (g.bottom - H.top0) * k - SUCCESS_NAME_GAP);
+  stage.appendChild(tag);
+  function restart() {
+    if (!tag.isConnected) return;
+    tag.getAnimations().forEach(function (a) {
+      a.cancel();
+    });
+    const u = stage.getBoundingClientRect().height / SUCCESS_H; // 原稿 1px = 畫面幾 px
+    const n = H.dy.length;
+    const total = (n - 1) * H.stepMs;
+    const frames = H.dy.map(function (dy, i) {
+      return {
+        transform:
+          "translate(-50%, -100%) translateY(" +
+          (dy * k * u).toFixed(1) +
+          "px)",
+        offset: i / (n - 1),
+      };
+    });
+    tag.animate(frames, { duration: total, fill: "forwards" });
+  }
+  return { el: tag, restart: restart };
+}
+const SUCCESS_NAME_GAP = 74; // 名字底部離頭頂多少（原稿像素；原本 24，再往上 50）
 const SUCCESS_CHAR_GIFS = {
   he: {
-    src: "./img/he_jumpjump.gif",
+    // 程式動畫（HE_RIG，SHE_JUMP.win）：畫在和原本 he_jumpjump.gif 一樣的位置；1.8 秒一輪（三下），一直重複
+    puppet: "win",
+    rig: "he",
     canvasW: 1728,
     cx: 895.5,
     bottom: 1091,
     charH: 407,
+    replayMs: 1800,
+    head: {
+      top0: 1091 - 407,
+      cx0: 895.5,
+      stepMs: 60,
+      dy: sheJumpHeadTable("win", 407, 60, HE_RIG),
+    },
   },
   she: {
-    src: "./img/she_jumpjump02.gif",
+    // 程式動畫（SHE_JUMP.win）：畫在和原本 she_jumpjump02.gif 一樣的位置；1.8 秒一輪（三下），一直重複
+    puppet: "win",
     canvasW: 1728,
     cx: 412.5,
     bottom: 968,
     charH: 690,
+    replayMs: 1800,
+    // 頭頂位置：直接從程式動畫算（名字跟著頭一起跳）
+    head: {
+      top0: 968 - 690,
+      cx0: 412.5 + SHE_RIG.headCX * (690 / SHE_RIG.standH),
+      stepMs: 60,
+      dy: sheJumpHeadTable("win", 690, 60, SHE_RIG),
+    },
   },
 };
 // 獎狀最後停的位置（中心）、大小、角度
@@ -4904,7 +6408,7 @@ function preloadSuccessVideo() {
     },
   );
   const g = SUCCESS_CHAR_GIFS[currentCharacterId];
-  if (g) new Image().src = g.src;
+  if (g && g.src) new Image().src = g.src;
 }
 
 // 彩帶：從角色身上往外炸開，再往下掉（全部用程式畫，描邊配合插畫風格）
@@ -5266,7 +6770,9 @@ function showLeaderboard(stage, oldList, myEntry, myRank, onDone) {
     you.el.classList.add("settled");
     if (myRank) {
       placeLbEntry(you, myRank, true);
-      playSound(myRank <= 3 ? "win_fanfare" : "result_done");
+      // 勝利音樂從登頂就一直在播（不重播第二軌）；這裡只補一聲名次確定的音效
+      playFanfare({ loop: true, keepIfPlaying: true });
+      playSound("result_done");
       you.el.animate(
         [
           { transform: "scale(1)" },
@@ -5303,7 +6809,7 @@ function showLeaderboard(stage, oldList, myEntry, myRank, onDone) {
     });
     placeLbEntry(you, pos, true);
     const podium = pos <= 3;
-    playSound(podium ? "boing" : "tick", { rate: 1 + (11 - pos) * 0.05 });
+    playSound(podium ? "coin_pop" : "tick", { rate: 1 + (11 - pos) * 0.05 });
     setTimeout(climb, podium ? LB_PODIUM_STEP_MS : LB_STEP_MS);
   }
   setTimeout(climb, revealDone + 400);
@@ -5427,86 +6933,140 @@ function startMoneyRain(stage) {
   wave();
 }
 
-function showSuccessScreen() {
-  playResultBgm(); // 結算畫面出現，背景音樂開始
-  const screen = document.createElement("div");
-  screen.className = "success-screen";
-  const stage = document.createElement("div");
-  stage.className = "success-stage";
-  screen.appendChild(stage);
+// D（雙人用）：在雙人結算畫面上只播「獎狀掉下來 → 數字 → 蓋章」，不記排名、不出排行榜
+//   { screen, stage, coins, seconds, timeText, rankText, cert: { centerX, centerY, height }, onDone }
+//   雙人獎狀：certSrc（換一張獎狀圖）、body（一段話：[{ text, cls }]，一個字一個字寫上去，取代金幣／時間／排名）
+function showSuccessScreen(D) {
+  if (duoActive && !D) return showDuoResult(); // 雙人：對戰結果（不排名）
+  D = D || null;
+  // 獎狀圖的大小、欄位位置：雙人可以換一張不同大小的獎狀（D.certLayout），單人用原本的
+  const L = (D && D.certLayout) || {};
+  const CIW = L.imgW || CERT_IMG_W;
+  const CIH = L.imgH || CERT_IMG_H;
+  const CSTAMP = L.stamp || CERT_STAMP;
+  const CFIELDS = L.fields
+    ? Object.assign({}, CERT_FIELDS, L.fields)
+    : CERT_FIELDS;
+  const CBODY = L.body || DUO_CERT_BODY;
+  const CP =
+    D && D.cert ? Object.assign({}, SUCCESS_CERT, D.cert) : SUCCESS_CERT; // 獎狀的位置、大小
+  const screen = D ? D.screen : document.createElement("div");
+  const stage = D ? D.stage : document.createElement("div");
+  if (!D) {
+    screen.className = "success-screen";
+    stage.className = "success-stage";
+    screen.appendChild(stage);
+  }
 
   function pct(v, total) {
     return (v / total) * 100 + "%";
   }
 
-  // 1) 背景
-  const bg = document.createElement("img");
-  bg.className = "success-media";
-  bg.alt = "";
-  const ready = new Promise(function (resolve) {
-    bg.onload = resolve;
-    bg.onerror = resolve;
-    setTimeout(resolve, 1500); // 最多等 1.5 秒
-  });
-  bg.src = SUCCESS_BG_SRC;
-  stage.appendChild(bg);
-  addCoverTowersSnapshot(stage); // 封面的 101、哈里發塔（純照片）
+  // 1) 背景（雙人：畫面已經有了）
+  let ready = Promise.resolve();
+  if (!D) {
+    const bg = document.createElement("img");
+    bg.className = "success-media";
+    bg.alt = "";
+    ready = new Promise(function (resolve) {
+      bg.onload = resolve;
+      bg.onerror = resolve;
+      setTimeout(resolve, 1500); // 最多等 1.5 秒
+    });
+    bg.src = SUCCESS_BG_SRC;
+    stage.appendChild(bg);
+    buildSceneDecor(stage); // 雲、草（程式畫的，和封面一樣會動）
+    addCoverTowersSnapshot(stage); // 封面的 101、哈里發塔（純照片）
 
-  // 2) 左下草地上的角色（和封面人物一樣大、一樣位置）
-  const g = SUCCESS_CHAR_GIFS[currentCharacterId] || SUCCESS_CHAR_GIFS.he;
-  const k = SUCCESS_CHAR.height / g.charH; // GIF 原始像素 → 背景圖像素
-  const charImg = document.createElement("img");
-  charImg.className = "success-char";
-  charImg.alt = "";
-  charImg.src = g.src;
-  charImg.style.width = pct(g.canvasW * k, SUCCESS_W);
-  charImg.style.left = pct(SUCCESS_CHAR.centerX - g.cx * k, SUCCESS_W);
-  charImg.style.top = pct(SUCCESS_CHAR.bottomY - g.bottom * k, SUCCESS_H);
-  stage.appendChild(charImg);
+    // 2) 左下草地上的角色（和封面人物一樣大、一樣位置）
+    const g = SUCCESS_CHAR_GIFS[currentCharacterId] || SUCCESS_CHAR_GIFS.he;
+    const k = SUCCESS_CHAR.height / g.charH; // GIF 原始像素 → 背景圖像素
+    // 頭上的名字（跟著跳）；GIF 每次從頭播時名字的動作也從頭對齊
+    const nameTag = addJumpNameTag(
+      stage,
+      g,
+      k,
+      SUCCESS_CHAR.centerX,
+      SUCCESS_CHAR.bottomY,
+      playerName,
+    );
+    const charImg = makeSuccessJumper(g, k, nameTag); // 跳完不停頓，直接從頭再跳
+    charImg.style.width = pct(g.canvasW * k, SUCCESS_W);
+    charImg.style.left = pct(SUCCESS_CHAR.centerX - g.cx * k, SUCCESS_W);
+    charImg.style.top = pct(SUCCESS_CHAR.bottomY - g.bottom * k, SUCCESS_H);
+    stage.appendChild(charImg);
+  }
 
   // 3) 獎狀
-  const certH = SUCCESS_CERT.height;
-  const certW = (certH * CERT_IMG_W) / CERT_IMG_H;
+  const certH = CP.height;
+  const certW = (certH * CIW) / CIH;
   const cert = document.createElement("div");
   cert.className = "success-cert";
-  cert.style.left = pct(SUCCESS_CERT.centerX, SUCCESS_W);
-  cert.style.top = pct(SUCCESS_CERT.centerY, SUCCESS_H);
+  cert.style.left = pct(CP.centerX, SUCCESS_W);
+  cert.style.top = pct(CP.centerY, SUCCESS_H);
   cert.style.width = pct(certW, SUCCESS_W);
   cert.style.height = pct(certH, SUCCESS_H);
   const certImg = document.createElement("img");
-  certImg.src = SUCCESS_CERT_SRC;
+  certImg.src = (D && D.certSrc) || SUCCESS_CERT_SRC;
   certImg.alt = "";
   cert.appendChild(certImg);
   // 字的大小：獎狀圖的像素 → 背景圖的像素（再乘上 --u 跟著視窗縮放）
-  const fontPx = CERT_FIELDS.fontSize * (certW / CERT_IMG_W);
+  const fontPx = CFIELDS.fontSize * (certW / CIW);
   function makeField(f, centered) {
     const el = document.createElement("div");
     el.className = "cert-value" + (centered ? " centered" : "");
-    el.style.left = pct(centered ? f.cx : f.x, CERT_IMG_W);
-    el.style.top = pct(f.y, CERT_IMG_H);
+    el.style.left = pct(centered ? f.cx : f.x, CIW);
+    el.style.top = pct(f.y, CIH);
     el.style.fontSize = "calc(var(--u) * " + fontPx.toFixed(2) + ")";
     cert.appendChild(el);
     return el;
   }
-  const coinsEl = makeField(CERT_FIELDS.coins);
-  const timeEl = makeField(CERT_FIELDS.time);
-  const rankEl = makeField(CERT_FIELDS.rank);
-  const dateEl = makeField(CERT_FIELDS.date, true);
+  const coinsEl = makeField(CFIELDS.coins);
+  const timeEl = makeField(CFIELDS.time);
+  const rankEl = makeField(CFIELDS.rank);
+  const dateEl = makeField(CFIELDS.date, true);
+  // 雙人：獎狀中間寫一段話（底色和紙一樣，先蓋住獎狀上的英文標籤）
+  let bodyChars = null;
+  if (D && D.body) {
+    const B = CBODY;
+    const bodyEl = document.createElement("div");
+    bodyEl.className = "cert-body";
+    bodyEl.style.left = pct(B.x, CIW);
+    bodyEl.style.top = pct(B.y, CIH);
+    bodyEl.style.width = pct(B.w, CIW);
+    bodyEl.style.height = pct(B.h, CIH);
+    bodyEl.style.fontSize =
+      "calc(var(--u) * " + (B.fontSize * (certW / CIW)).toFixed(2) + ")";
+    bodyChars = [];
+    D.body.forEach(function (part) {
+      const wrap = document.createElement("span");
+      if (part.cls) wrap.className = part.cls;
+      Array.from(part.text).forEach(function (ch) {
+        const c = document.createElement("span");
+        c.className = "cert-body-char";
+        c.textContent = ch;
+        wrap.appendChild(c);
+        bodyChars.push(c);
+      });
+      bodyEl.appendChild(wrap);
+    });
+    cert.appendChild(bodyEl);
+  }
   // 「合格」印章：先藏起來，排名寫完才蓋下去
   const stampEl = document.createElement("img");
   stampEl.className = "cert-stamp";
   stampEl.src = SUCCESS_STAMP_SRC;
   stampEl.alt = "";
-  stampEl.style.left = pct(CERT_STAMP.x, CERT_IMG_W);
-  stampEl.style.top = pct(CERT_STAMP.y, CERT_IMG_H);
-  stampEl.style.width = pct(CERT_STAMP.w, CERT_IMG_W);
-  stampEl.style.height = pct(CERT_STAMP.h, CERT_IMG_H);
+  stampEl.style.left = pct(CSTAMP.x, CIW);
+  stampEl.style.top = pct(CSTAMP.y, CIH);
+  stampEl.style.width = pct(CSTAMP.w, CIW);
+  stampEl.style.height = pct(CSTAMP.h, CIH);
   cert.appendChild(stampEl);
   stage.appendChild(cert);
 
   // 這一局的成績 → 記進排名
-  const coinsTotal = collectedCoins;
-  const secondsTotal = elapsedMs / 1000;
+  const coinsTotal = D ? D.coins : collectedCoins;
+  const secondsTotal = D ? D.seconds || 0 : elapsedMs / 1000;
   const now = new Date();
   const oldRanking = loadRanking(currentLevelId)
     .sort(compareRank)
@@ -5518,7 +7078,7 @@ function showSuccessScreen() {
     timeMs: Math.round(elapsedMs),
     date: now.toISOString(),
   };
-  const rank = saveRanking(currentLevelId, myEntry);
+  const rank = D ? null : saveRanking(currentLevelId, myEntry); // 雙人不記排名
   dateEl.textContent =
     now.getFullYear() +
     "/" +
@@ -5540,14 +7100,16 @@ function showSuccessScreen() {
     stage.style.top = (window.innerHeight - h) / 2 + "px";
     stage.style.setProperty("--u", scale + "px");
   }
-  layoutStage();
-  window.addEventListener("resize", layoutStage);
-  document.body.appendChild(screen);
+  if (!D) {
+    layoutStage();
+    window.addEventListener("resize", layoutStage);
+    document.body.appendChild(screen);
+  }
 
-  // 獎狀從畫面上面掉下來：一邊晃一邊落下，最後歪 SUCCESS_CERT.angle 度停住
+  // 獎狀從畫面上面掉下來：一邊晃一邊落下，最後歪 CP.angle 度停住
   ready.then(function () {
     const fall = stage.getBoundingClientRect().height * 1.1; // 從畫面外開始
-    const A = SUCCESS_CERT.angle;
+    const A = CP.angle;
     const base = "translate(-50%, -50%) ";
     playSound("whoosh", { rate: 0.8 });
     const drop = cert.animate(
@@ -5589,11 +7151,11 @@ function showSuccessScreen() {
         },
         { transform: base + "translateY(0) rotate(" + A + "deg)", offset: 1 },
       ],
-      { duration: SUCCESS_CERT.dropMs, easing: "ease-out", fill: "both" },
+      { duration: CP.dropMs, easing: "ease-out", fill: "both" },
     );
     drop.onfinish = function () {
       cert.style.transform = base + "rotate(" + A + "deg)";
-      playSound("boing", { rate: 0.7 }); // 落地
+      // 落地（只留掉下來時的咻聲，不再加 boing）
       dateEl.classList.add("show");
       startCount();
     };
@@ -5603,16 +7165,16 @@ function showSuccessScreen() {
   //   1) 印章底下先出現一塊手畫的影子 → 2) 印章用「一格一格」的定格動畫壓下來（落地壓扁再彈回）
   //   3) 碰！後面啵出奶油色鋸齒爆炸框、四周彈出效果線、噴出有黑色描邊的不規則墨點、跳出「碰！」
   //   4) 整張獎狀抖一下
-  const STAMP_CX = CERT_STAMP.x + CERT_STAMP.w / 2; // 印章中心（獎狀圖的像素）
-  const STAMP_CY = CERT_STAMP.y + CERT_STAMP.h / 2;
+  const STAMP_CX = CSTAMP.x + CSTAMP.w / 2; // 印章中心（獎狀圖的像素）
+  const STAMP_CY = CSTAMP.y + CSTAMP.h / 2;
 
   // 在獎狀上、以印章中心為中心放一個特效（size：佔獎狀寬的百分比）
   function certFx(size, cls, beforeStamp) {
     const el = document.createElement("div");
     el.className = "stamp-fx " + (cls || "");
     el.style.width = size + "%";
-    el.style.left = pct(STAMP_CX, CERT_IMG_W);
-    el.style.top = pct(STAMP_CY, CERT_IMG_H);
+    el.style.left = pct(STAMP_CX, CIW);
+    el.style.top = pct(STAMP_CY, CIH);
     if (beforeStamp) cert.insertBefore(el, stampEl);
     else cert.appendChild(el);
     return el;
@@ -5635,7 +7197,7 @@ function showSuccessScreen() {
   const STEP = "steps(1, end)"; // 每一格直接跳到下一格（定格動畫的感覺）
 
   function stampDown(done) {
-    const A = SUCCESS_CERT.angle;
+    const A = CP.angle;
 
     // 1) 影子：手畫的深色橢圓，越來越大
     const shadow = certFx(34, "stamp-shadow", true);
@@ -5837,10 +7399,10 @@ function showSuccessScreen() {
     // d) 擬聲字「碰！」：在印章右上方跳一下
     const bang = certFx(30, "stamp-bang");
     bang.textContent = "碰！";
-    bang.style.left = pct(STAMP_CX + CERT_STAMP.w * 0.62, CERT_IMG_W);
-    bang.style.top = pct(STAMP_CY - CERT_STAMP.h * 0.55, CERT_IMG_H);
+    bang.style.left = pct(STAMP_CX + CSTAMP.w * 0.62, CIW);
+    bang.style.top = pct(STAMP_CY - CSTAMP.h * 0.55, CIH);
     bang.style.fontSize =
-      "calc(var(--u) * " + (240 * (certW / CERT_IMG_W)).toFixed(2) + ")";
+      "calc(var(--u) * " + (240 * (certW / CIW)).toFixed(2) + ")";
     bang.animate(
       [
         {
@@ -5898,6 +7460,27 @@ function showSuccessScreen() {
     });
   }
   function startCount() {
+    if (bodyChars) {
+      // 雙人：一個字一個字寫上去 → 蓋章 → 結束
+      let i = 0;
+      const timer = setInterval(function () {
+        if (!screen.isConnected) return clearInterval(timer);
+        if (i >= bodyChars.length) {
+          clearInterval(timer);
+          setTimeout(function () {
+            if (!screen.isConnected) return;
+            stampDown(function () {
+              if (D.onDone) D.onDone();
+            });
+          }, STAMP_DELAY_MS);
+          return;
+        }
+        bodyChars[i].classList.add("show");
+        if (i % 2 === 0) playSound("result_time", { rate: 1.2, mono: "type" });
+        i++;
+      }, CBODY.charMs);
+      return;
+    }
     let lastTick = 0;
     const RESULT_TICK_MS = 60; // 獎狀數字跳動音效最快多久響一次（毫秒）
     countUp(
@@ -5914,10 +7497,16 @@ function showSuccessScreen() {
         if (t - lastTick < RESULT_TICK_MS) return;
         lastTick = t;
         const p = coinsTotal ? v / coinsTotal : 1;
-        playSound("result_coin", { rate: 1 + p * 0.6 });
+        playSound("coin_ding", { rate: 1 + p * 0.6, mono: "count" }); // 數金幣：用 coin_ding.mp3（同時只響一個）
       },
     )
       .then(function () {
+        if (D && D.timeText) {
+          // 雙人：贏的人沒登頂（分數比較高但沒爬到頂）→ 時間那格直接寫字
+          timeEl.textContent = D.timeText;
+          timeEl.classList.add("show");
+          return;
+        }
         return countUp(
           timeEl,
           0,
@@ -5930,7 +7519,7 @@ function showSuccessScreen() {
             const t = performance.now();
             if (t - lastTick > 90) {
               lastTick = t;
-              playSound("result_time");
+              playSound("result_time", { mono: "count", volume: 1.5 }); // USE TIME：大聲 1.5 倍
             }
           },
         );
@@ -5938,20 +7527,26 @@ function showSuccessScreen() {
       .then(function () {
         // 排名：「啪」地蓋上去
         // 沒進前六：寫第七名
-        rankEl.textContent = "第 " + (rank || RANK_KEEP + 1) + " 名";
+        rankEl.textContent = D
+          ? D.rankText
+          : "第 " + (rank || RANK_KEEP + 1) + " 名";
         rankEl.classList.add("show", "stamp");
         playSound("result_rank"); // 名次「啪」地寫上去
         // 排名寫完 → 蓋「合格」章 → 看一下 → 獎狀往下掉出畫面 → 排行榜出來 → 最後才出現返回按鈕
         setTimeout(function () {
           if (!screen.isConnected) return;
           stampDown(function () {
+            if (D) {
+              if (D.onDone) D.onDone(); // 雙人：蓋完章就結束（不出排行榜）
+              return;
+            }
             setTimeout(leaveCert, LB_SHOW_AFTER_MS);
           });
         }, STAMP_DELAY_MS);
         function leaveCert() {
           if (!screen.isConnected) return;
           const fallOut = stage.getBoundingClientRect().height * 1.2;
-          const A = SUCCESS_CERT.angle;
+          const A = CP.angle;
           playSound("whoosh", { rate: 0.9 });
           cert.animate(
             [
@@ -6017,6 +7612,15 @@ const ENDING_HIT_SOUND = {
 function startEnding(reason) {
   if (endingStarted) return;
   if ((debugInvincible || isStarActive()) && reason !== "時間到！") return; // 測試按鈕無敵、吃到無敵星星：撞到東西不會失敗（時間到還是會失敗）
+  // 雙人：一個人出局，另一個人繼續玩；兩個都出局（或時間到）才是「強者的殞落」
+  if (duoActive && duoHandleEnding(reason)) return;
+  startEndingAll(reason);
+}
+
+// 整局結束（單人失敗、雙人兩個都出局）：摔落動畫 → 黑幕 →「強者的殞落」
+function startEndingAll(reason) {
+  if (endingStarted) return;
+  ENDING_SKIP.install(); // 之後的動畫可以點一下跳過
 
   // 標記遊戲已經結束
   endingStarted = true;
@@ -6103,9 +7707,16 @@ function updatePlayerImage() {
   if (endingStarted) return;
   if (isIntroPlaying) {
     applyCharScale(false);
+    const ch = CHARACTERS[currentCharacterId];
+    if (ch.introPuppet) {
+      setPlayerIntroPuppet(ch); // she：程式動畫
+      return;
+    }
+    clearPlayerJumpPuppet();
     player.style.backgroundImage = 'url("' + charJumpSrc() + '")';
     return;
   }
+  clearPlayerJumpPuppet();
   applyCharScale(true);
   // 被箭頭彈射時，上升、下降都用待機圖
   if (isDashing) {
@@ -6172,34 +7783,60 @@ window.addEventListener(
   { passive: true },
 );
 
+// 【鍵盤操作】上（W）爬一格、左右（A、D）走路
+//   單人：方向鍵和 W A D 都可以
+//   雙人：P1 用 W A D、P2 用方向鍵 ↑ ← →
+// 用 event.code（實體按鍵位置）判斷，開著中文輸入法也能玩
+function keyToControl(event) {
+  const k = event.key;
+  const c = event.code;
+  let who = null;
+  let act = null;
+  if (k === "ArrowUp") ((who = 1), (act = "climb"));
+  else if (k === "ArrowLeft") ((who = 1), (act = "left"));
+  else if (k === "ArrowRight") ((who = 1), (act = "right"));
+  else if (c === "KeyW") ((who = 0), (act = "climb"));
+  else if (c === "KeyA") ((who = 0), (act = "left"));
+  else if (c === "KeyD") ((who = 0), (act = "right"));
+  if (act === null) return null;
+  if (!duoActive) who = 0; // 單人：兩組按鍵都控制同一個人
+  return { slot: duoActive ? slots[who] : null, act: act };
+}
+
 // 按下鍵盤
 document.addEventListener("keydown", function (event) {
   if (isTypingTarget(event.target)) return;
-  if (isIntroPlaying || endingStarted) return;
-  if (event.key === "ArrowLeft") {
-    movingLeft = true;
-    event.preventDefault();
+  const ctl = keyToControl(event);
+  if (!ctl) return;
+  event.preventDefault();
+  // 開場期間按「爬」：跳過開場
+  if (isIntroPlaying) {
+    if (ctl.act === "climb" && !event.repeat && introSkipHook) introSkipHook();
+    return;
   }
-
-  if (event.key === "ArrowRight") {
-    movingRight = true;
-    event.preventDefault();
-  }
-
-  updatePlayerImage();
+  if (endingStarted) return;
+  withSlot(ctl.slot, function () {
+    if (activeSlot && activeSlot.dead) return;
+    if (ctl.act === "climb") {
+      if (!event.repeat) climbOnce(); // 按住不放不算：要一下一下按
+    } else if (ctl.act === "left") {
+      movingLeft = true;
+    } else {
+      movingRight = true;
+    }
+    updatePlayerImage();
+  });
 });
 
 // 放開鍵盤
 document.addEventListener("keyup", function (event) {
-  if (event.key === "ArrowLeft") {
-    movingLeft = false;
-  }
-
-  if (event.key === "ArrowRight") {
-    movingRight = false;
-  }
-
-  updatePlayerImage();
+  const ctl = keyToControl(event);
+  if (!ctl) return;
+  withSlot(ctl.slot, function () {
+    if (ctl.act === "left") movingLeft = false;
+    if (ctl.act === "right") movingRight = false;
+    updatePlayerImage();
+  });
 });
 
 // 【爬樓自動對位】角色在 (x, y) 站不住時，往塔身中心找最近一個站得住的 x
@@ -6251,9 +7888,12 @@ function checkEventTriggers() {
   }
 }
 
-gameScreen.addEventListener("click", function () {
+// 【爬一下】按一下「上」鍵（或 W）就爬一格；雙人模式時在那位玩家的狀態裡執行（見 withSlot）
+// （以前是點滑鼠爬，現在改成鍵盤）
+function climbOnce() {
   if (isIntroPlaying || endingStarted || isDashing) return;
-  // 第一次點擊：這一刻才開始倒數
+  if (activeSlot && activeSlot.dead) return;
+  // 第一次爬：這一刻才開始倒數
   if (timerRunning && !timerBegan) {
     timerBegan = true;
     timerStartTime = performance.now();
@@ -6280,10 +7920,12 @@ gameScreen.addEventListener("click", function () {
   }, 250);
   // 累積角色上升的距離
   // 每次最多上升 climbSpeed，但碰到禁止區域就停住
-  const targetY = Math.min(
+  let targetY = Math.min(
     playerY + (isDevilActive() ? DEVIL_CLIMB_PX : climbSpeed), // 惡魔果實：一次只上升 DEVIL_CLIMB_PX
     worldHeight - player.offsetHeight,
   );
+  // 雙人：兩人不能拉開超過一個畫面（鏡頭跟著兩人中間），領先的人要等對方
+  if (duoActive) targetY = Math.min(targetY, duoClimbLimit());
   const startY = playerY;
   const startX = playerX;
   let newY = playerY;
@@ -6311,35 +7953,16 @@ gameScreen.addEventListener("click", function () {
     playClimbBounce(); // 彈性動作
   }
 
-  // 計算角色在畫面中央時的底部位置
-  const centerBottom = (gameScreen.clientHeight - player.offsetHeight) / 2;
-
-  // 計算鏡頭需要移動的距離
-  cameraY = Math.min(
-    Math.max(0, playerY - centerBottom),
-    worldHeight - gameScreen.clientHeight,
-  );
-  // 角色尚未到達中央時，正常向上移動
-  // 到達中央後，角色維持在中央
   // 突發事件（窗戶、飛機、Alex）：爬到觸發高度就出現
   checkEventTriggers();
-  player.style.bottom = playerY - cameraY + "px";
-
-  // 背景向下移動，呈現鏡頭向上跟隨的效果
-  gameScreen.style.backgroundPositionY = `calc(100% + ${cameraY}px)`;
-
-  // 金幣圖層跟隨鏡頭移動
-  coinLayer.style.bottom = -cameraY + "px";
-  // 飛機圖層跟隨鏡頭移動
-  planeLayer.style.bottom = -cameraY + "px";
-  // 箭頭圖層跟隨鏡頭移動
-  arrowLayer.style.bottom = -cameraY + "px";
+  // 鏡頭跟上（角色到畫面中央之後維持在中央；雙人時跟著兩人中間）
+  syncCameraToPlayer();
 
   // 登頂判定：放在最後，角色位置和鏡頭都更新完才開始跳
   if (playerY >= winY - WIN_TOLERANCE) {
     startWin();
   }
-});
+}
 
 // =========================
 // 遊戲倒數計時（正式開始後才倒數，時間到不論角色在哪裡都直接失敗）
@@ -6965,6 +8588,7 @@ function arrowInside(x, y) {
 
 // 替飛機（3000px 附近）先留一段空地，箭頭放置時不要佔用，不然飛機可能一直找不到位置
 function getPlaneCorridor() {
+  if (!PLANE_ENABLED) return [Infinity, Infinity]; // 沒有飛機：不用留空地
   return [planeTriggerHeight - 500, planeTriggerHeight + 900];
 }
 
@@ -7279,6 +8903,10 @@ function arrowCheckTouch(arrow) {
 
 // 鏡頭、角色、各圖層一起更新到 playerY（衝刺時使用，點擊爬樓有自己的一份）
 function syncCameraToPlayer() {
+  if (duoActive) {
+    duoSyncCamera(); // 雙人：鏡頭跟著兩人中間
+    return;
+  }
   const centerBottom = (gameScreen.clientHeight - player.offsetHeight) / 2;
   cameraY = Math.min(
     Math.max(0, playerY - centerBottom),
@@ -7351,8 +8979,7 @@ function startDash(arrow) {
     { duration: ARROW_DASH_MS, easing: "ease-out" },
   );
 
-  playSound("boing");
-  playSound(spec.sound);
+  playSound(spec.sound); // 箭頭本身的咻聲（不再加 boing）
   if (spec.direction > 0) popFly(); // 往上的箭頭 → 「起飛！」
 
   dash = {
@@ -7744,7 +9371,7 @@ function isMagnetActive() {
 // 金條：吃到之後角色閃金光 GOLD_DURATION_MS 毫秒
 //   · 頭上的名字變金色，後面加上「（史上巨富）」
 //   · 身上一口氣噴出 GOLD_BONUS_COINS 枚金幣（和遊戲裡的金幣一樣大），金幣數直接 +GOLD_BONUS_COINS（最多到 totalCoins）
-const GOLD_DURATION_MS = 3000;
+const GOLD_DURATION_MS = 3500; // 原本 3000，多 0.5 秒
 const GOLD_BONUS_COINS = 25;
 const GOLD_SPRAY_COIN_SIZE = 70; // 噴出來的金幣大小：和 style.css 的 .coin 一樣
 // 吃到時的音效：audio/gold_get.mp3，0.12 秒後再接 audio/cash.mp3（收銀機「叮鈴」）
@@ -7794,7 +9421,10 @@ function drawGoldBarPlaceholder() {
 function takeGoldBar() {
   goldEaten++;
   const tier = GOLD_TIERS[Math.min(goldEaten, GOLD_TIERS.length) - 1];
-  playSound("gold_get", soundBuffers.gold_get ? {} : { rate: 1.3 });
+  playSound(
+    "gold_get",
+    soundBuffers.gold_get ? { volume: 1.5 } : { rate: 1.3, volume: 1.5 },
+  ); // 大聲 1.5 倍
   playSound(
     "cash",
     soundBuffers.cash ? { delay: 0.12 } : { delay: 0.12, rate: 1.3 },
@@ -7905,10 +9535,10 @@ function sprayGoldCoin() {
 //   reason：被砸到時的失敗文字　fallSound：開始掉的音效
 const FALL_CFG = LEVEL.fallingItems || null;
 const FALL_SIZE = FALL_CFG ? FALL_CFG.size || 150 : 150;
-const FALL_MIN_Y = 900; // 爬到這個高度以上才會開始掉
+const FALL_MIN_Y = (FALL_CFG && FALL_CFG.minY) || 900; // 爬到這個高度以上才會開始掉（關卡可以用 minY 改）
 const FALL_TOP_GAP = 1500; // 最後一個最晚在「離登頂還差這麼多 px」之前掉
-const FALL_V0 = 380; // 剛出現時往下的速度（px/秒）
-const FALL_ACCEL = 520; // 往下的加速度（px/秒²）；越大掉越快。現在大約 1.2 秒砸到畫面中間的角色
+const FALL_V0 = (FALL_CFG && FALL_CFG.v0) || 380; // 剛出現時往下的速度（px/秒；關卡可以用 v0 改）
+const FALL_ACCEL = (FALL_CFG && FALL_CFG.accel) || 520; // 往下的加速度（px/秒²；關卡可以用 accel 改）；越大掉越快。520 大約 1.2 秒砸到畫面中間的角色
 const FALL_AIM = 260; // 落點：角色左右這麼多 px 之內隨機
 const FALL_GAP_MS = 900; // 兩個之間至少隔多久（一次爬過好幾個高度時，不會同時掉）
 const FALL_HIT_R = 0.3; // hit: "circle" 時，碰撞半徑 = 大小 × 這個數字
@@ -8735,6 +10365,28 @@ let moveCarry = 0; // 還沒走完的小數 px
 // 持續更新角色位置
 function movePlayer(now) {
   now = now || performance.now();
+  if (duoActive) {
+    // 雙人：兩位玩家輪流處理（各自移動、吃金幣、碰撞），再處理兩人互撞、鏡頭、上面的計分框
+    slots.forEach(function (s) {
+      if (!s.dead)
+        withSlot(s, function () {
+          stepPlayer(now);
+        });
+    });
+    duoAfterFrame(now);
+  } else {
+    stepPlayer(now);
+  }
+  // 更新計時顯示
+  updateTimer();
+  // 更新高度計數器
+  updateHeightCounter();
+
+  requestAnimationFrame(movePlayer);
+}
+
+// 一位玩家這一幀要做的事：左右移動、箭頭、果實、金幣、鳥、碰撞…
+function stepPlayer(now) {
   // 這一幀經過幾秒（切分頁回來時最多算 0.05 秒，避免角色瞬間移動）
   const frameDt = lastMoveTime
     ? Math.min(0.05, (now - lastMoveTime) / 1000)
@@ -8818,12 +10470,6 @@ function movePlayer(now) {
   updateSupercar();
   // 檢查角色是否碰到飛機、窗戶或鳥
   checkEventCollision();
-  // 更新計時顯示
-  updateTimer();
-  // 更新高度計數器
-  updateHeightCounter();
-
-  requestAnimationFrame(movePlayer);
 }
 
 // 開始執行移動更新
@@ -8859,14 +10505,14 @@ startButton.addEventListener("pointerenter", function () {
 
 // 預先載入開場用的 GIF，避免點擊後才開始下載造成延遲
 [
-  "./img/backgroundSlide.gif",
-  "./img/coin_ate.gif", // 吃金幣時換的圖：第一次吃才載入會頓一下，先載好
-  "./img/he_jumpjump.gif",
+  LEVEL.background || "./img/101_01.jpg", // 開場由上往下滑用的背景圖（101_01.jpg / burj_01.jpg）
   "./img/lose.gif",
   "./img/she_lose.gif", // she 的摔落
-  "./img/she_jumpjump02.gif", // she 的登頂跳跳
-  "./img/he_jumpjump02.gif", // he 的登頂跳跳
-  "./img/loseCaption.gif",
+  "./img/loseTitle01.png", // 「強者的殞落」五個字
+  "./img/loseTitle02.png",
+  "./img/loseTitle03.png",
+  "./img/loseTitle04.png",
+  "./img/loseTitle05.png",
   WINDOW1.src, // 第一個窗戶（101 是 windowsJ.gif，要和 Alex 同時開始播放，事先載入好才不會有一個慢半拍
   "./img/alex.gif",
   "./img/reolay_hover.png",
@@ -8876,12 +10522,14 @@ startButton.addEventListener("pointerenter", function () {
   new Image().src = src;
 });
 
-// 玩法視窗：只需要一張 ./img/intro.png。
+// 玩法視窗：單人 ./img/intro.png、雙人 ./img/duointro.png（各一張圖）
 // 程式會把圖裡「紅色的地方」自動分出來當成另一層，只讓那一層閃爍（底圖的紅色處補成白色）
 const INTRO_GUIDE_SRC = "./img/intro.png";
+const INTRO_GUIDE_DUO_SRC = "./img/duointro.png";
 const INTRO_GUIDE_WIDTH = 1600; // 處理時的解析度（越大越清楚但越吃記憶體）
-let introGuideLayers = null; // { base: canvas, red: canvas }
-(function prepareIntroGuide() {
+let introGuideLayers = null; // 單人 { base: canvas, red: canvas }
+let introGuideDuoLayers = null; // 雙人
+function prepareIntroGuide(src, done) {
   const img = new Image();
   img.onload = function () {
     try {
@@ -8912,24 +10560,32 @@ let introGuideLayers = null; // { base: canvas, red: canvas }
       }
       bctx.putImageData(data, 0, 0);
       rctx.putImageData(redData, 0, 0);
-      introGuideLayers = { base: base, red: red };
+      done({ base: base, red: red });
     } catch (error) {
-      console.warn("玩法圖分層失敗，改用整張圖顯示（不閃爍）：", error);
+      console.warn("玩法圖分層失敗，改用整張圖顯示（不閃爍）：", src, error);
     }
   };
-  img.src = INTRO_GUIDE_SRC;
-})();
+  img.src = src;
+}
+prepareIntroGuide(INTRO_GUIDE_SRC, function (layers) {
+  introGuideLayers = layers;
+});
+prepareIntroGuide(INTRO_GUIDE_DUO_SRC, function (layers) {
+  introGuideDuoLayers = layers;
+});
 
 function createIntroGuide() {
   const box = document.createElement("div");
   box.className = "intro-guide";
-  if (introGuideLayers) {
-    introGuideLayers.red.className = "intro-guide-red";
-    box.appendChild(introGuideLayers.base);
-    box.appendChild(introGuideLayers.red);
+  // 雙人用 duointro.png、單人用 intro.png；紅色按鍵一閃一閃（style.css 的 .intro-guide-red）
+  const layers = duoActive ? introGuideDuoLayers : introGuideLayers;
+  if (layers) {
+    layers.red.className = "intro-guide-red";
+    box.appendChild(layers.base);
+    box.appendChild(layers.red);
   } else {
     const plain = document.createElement("img");
-    plain.src = INTRO_GUIDE_SRC;
+    plain.src = duoActive ? INTRO_GUIDE_DUO_SRC : INTRO_GUIDE_SRC;
     box.appendChild(plain);
   }
   return box;
@@ -8996,10 +10652,217 @@ let coverHoverTower = null; // 目前滑鼠指著的塔
 const coverTowerItems = []; // { def, el, top, left, w, h, spans }
 
 // 舞台：和 cover.gif 同比例、和它一樣鋪滿視窗（object-fit: cover），塔放在裡面才會對齊背景
+// =========================
+// 【雲和草】用你們畫的小圖（img/cloude01～06.png、grass01～03.png、rock01～03.png）疊在背景上，用程式讓它們動
+// =========================
+// 背景圖（coverBg.jpg）就可以是一張小小的靜態圖；座標都是 cover 原稿座標（1728×1117），會跟著舞台一起縮放
+// 雲：由左往右慢慢飄，飄出畫面右邊再從左邊進來
+//   src：圖　x：一開始的中心位置　y：中心高度　w：寬（高照圖片比例）　speed：每秒飄幾 px
+//   深色外框的（01、04）是近的雲，大一點、飄快一點；淺色外框的是遠的雲，小一點、飄慢一點
+const SCENE_CLOUDS = [
+  { src: "./img/cloude01.png", x: 1000, y: 90, w: 150, speed: 10 },
+  { src: "./img/cloude04.png", x: 1540, y: 145, w: 190, speed: 12 },
+  { src: "./img/cloude02.png", x: 1430, y: 85, w: 120, speed: 6 },
+  { src: "./img/cloude03.png", x: 930, y: 250, w: 165, speed: 8 },
+  { src: "./img/cloude05.png", x: 320, y: 300, w: 120, speed: 5 },
+  { src: "./img/cloude06.png", x: 1210, y: 215, w: 120, speed: 7 },
+];
+// 草：以根部（圖的底部中間）為中心輕輕左右搖；石頭不會動，畫在草的前面
+//   src：圖　x、y：根部（圖片底部中間）的位置　w：寬（高照圖片比例）
+//   rocks：旁邊的石頭 [圖, 中心 x, 中心 y, 寬]
+const SCENE_GRASS = [
+  {
+    src: "./img/grass01.png",
+    x: 115,
+    y: 925,
+    w: 150,
+    rocks: [["./img/rock03.png", 82, 935, 62]],
+  },
+  {
+    src: "./img/grass03.png",
+    x: 718,
+    y: 932,
+    w: 80,
+    rocks: [["./img/rock01.png", 746, 928, 30]],
+  },
+  {
+    src: "./img/grass02.png",
+    x: 650,
+    y: 1068,
+    w: 100,
+    rocks: [
+      ["./img/rock01.png", 610, 1076, 30],
+      ["./img/rock02.png", 628, 1064, 22],
+      ["./img/rock02.png", 662, 1094, 24],
+    ],
+  },
+];
+// 雙人封面（兩座小山）的雲和草：天空整片空出來，雲多放一點；草放在兩座山上
+const DUO_SCENE_CLOUDS = [
+  { src: "./img/cloude01.png", x: 260, y: 120, w: 170, speed: 10 },
+  { src: "./img/cloude04.png", x: 1250, y: 150, w: 200, speed: 12 },
+  { src: "./img/cloude02.png", x: 700, y: 80, w: 125, speed: 6 },
+  { src: "./img/cloude03.png", x: 1560, y: 260, w: 160, speed: 8 },
+  { src: "./img/cloude05.png", x: 560, y: 285, w: 120, speed: 5 },
+  { src: "./img/cloude06.png", x: 980, y: 230, w: 125, speed: 7 },
+];
+const DUO_SCENE_GRASS = [
+  {
+    src: "./img/grass01.png",
+    x: 75,
+    y: 975,
+    w: 140,
+    rocks: [["./img/rock03.png", 150, 985, 58]],
+  },
+  {
+    src: "./img/grass03.png",
+    x: 545,
+    y: 995,
+    w: 80,
+    rocks: [["./img/rock01.png", 515, 1000, 28]],
+  },
+  {
+    src: "./img/grass02.png",
+    x: 1215,
+    y: 1000,
+    w: 95,
+    rocks: [
+      ["./img/rock01.png", 1250, 1005, 30],
+      ["./img/rock02.png", 1272, 990, 22],
+    ],
+  },
+  {
+    src: "./img/grass01.png",
+    x: 1650,
+    y: 985,
+    w: 130,
+    rocks: [["./img/rock02.png", 1590, 995, 26]],
+  },
+];
+
+// 圖片的長寬比（高 ÷ 寬），用來算高度；換了不同比例的圖，改這裡
+const SCENE_IMG_RATIO = {
+  "./img/cloude01.png": 375 / 691,
+  "./img/cloude02.png": 291 / 523,
+  "./img/cloude03.png": 279 / 509,
+  "./img/cloude04.png": 391 / 713,
+  "./img/cloude05.png": 155 / 375,
+  "./img/cloude06.png": 256 / 458,
+  "./img/grass01.png": 444 / 637,
+  "./img/grass02.png": 487 / 420,
+  "./img/grass03.png": 386 / 340,
+  "./img/rock01.png": 120 / 131,
+  "./img/rock02.png": 87 / 100,
+  "./img/rock03.png": 130 / 180,
+};
+
+function buildSceneDecor(stage, opts) {
+  opts = opts || {};
+  const clouds = opts.clouds || SCENE_CLOUDS;
+  const grass = opts.grass || SCENE_GRASS;
+  const NS = "http://www.w3.org/2000/svg";
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(NS, tag);
+    for (const k in attrs) e.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  // 一張圖：中心在 (cx, cy)，寬 w
+  function img(src, cx, cy, w, parent) {
+    const h = w * (SCENE_IMG_RATIO[src] || 1);
+    return el(
+      "image",
+      { href: src, x: cx - w / 2, y: cy - h / 2, width: w, height: h },
+      parent,
+    );
+  }
+  const svg = el("svg", {
+    class: "scene-decor",
+    viewBox: "0 0 " + COVER_W + " " + COVER_H,
+    preserveAspectRatio: "none",
+    "aria-hidden": "true",
+  });
+
+  // ---- 雲 ----
+  const SPAN = COVER_W + 500; // 從畫面左邊外 250px 飄到右邊外 250px
+  clouds.forEach(function (c) {
+    const g = el("g", {}, svg);
+    img(c.src, 0, c.y, c.w, g);
+    const dur = SPAN / c.speed;
+    const begin = -((c.x + 250) / SPAN) * dur; // 一開始就在 x 的位置
+    el(
+      "animateTransform",
+      {
+        attributeName: "transform",
+        type: "translate",
+        from: "-250 0",
+        to: COVER_W + 250 + " 0",
+        dur: dur.toFixed(1) + "s",
+        begin: begin.toFixed(1) + "s",
+        repeatCount: "indefinite",
+      },
+      g,
+    );
+  });
+
+  // ---- 草和石頭 ----
+  grass.forEach(function (t, ti) {
+    const g = el("g", {}, svg);
+    const h = t.w * (SCENE_IMG_RATIO[t.src] || 1);
+    img(t.src, t.x, t.y - h / 2, t.w, g); // 圖的底部中間對準根部
+    // 輕輕左右搖（以根部為中心，每叢的速度不一樣）
+    const a = 3 + (ti % 2);
+    el(
+      "animateTransform",
+      {
+        attributeName: "transform",
+        type: "rotate",
+        values: [-a, a, -a]
+          .map(function (v) {
+            return v + " " + t.x + " " + t.y;
+          })
+          .join(";"),
+        keyTimes: "0;0.5;1",
+        calcMode: "spline",
+        keySplines: "0.45 0 0.55 1;0.45 0 0.55 1",
+        dur: (2.6 + ti * 0.45).toFixed(2) + "s",
+        begin: (-ti * 0.7).toFixed(2) + "s",
+        repeatCount: "indefinite",
+      },
+      g,
+    );
+    (t.rocks || []).forEach(function (r) {
+      img(r[0], r[1], r[2], r[3], svg);
+    });
+  });
+
+  // 放在舞台最下層（背景圖的上面，塔、人物、標題的下面）
+  if (
+    stage.firstChild &&
+    stage.firstChild.classList &&
+    stage.firstChild.classList.contains("success-media")
+  ) {
+    stage.insertBefore(svg, stage.firstChild.nextSibling);
+  } else {
+    stage.insertBefore(svg, stage.firstChild);
+  }
+  return svg;
+}
+
+// 【封面背景】coverBg.jpg（靜態圖，檔案小）＋ 程式畫的雲（慢慢飄）和草（輕輕搖）
+// 以前是 36MB 的 cover.gif；index.html 的 <img class="cover-background"> 也請改成 ./img/coverBg.jpg
+const COVER_BG_SRC = SUCCESS_BG_SRC; // ./img/coverBg.jpg
+(function () {
+  const bgImg = document.querySelector(".cover-background");
+  if (bgImg && bgImg.getAttribute("src") !== COVER_BG_SRC)
+    bgImg.src = COVER_BG_SRC;
+})();
+
 const coverStage = document.createElement("div");
 coverStage.className = "cover-stage";
 coverStage.style.setProperty("--hover-scale", COVER_HOVER_SCALE);
 coverScreen.appendChild(coverStage);
+buildSceneDecor(coverStage).classList.add("single-only"); // 封面的雲和草（放在最下層：塔、人物、標題都在它上面）
 function layoutCoverStage() {
   const scale = Math.max(
     window.innerWidth / COVER_W,
@@ -9200,6 +11063,7 @@ function buildCoverTowers() {
 // 名字框左右對齊「三棟塔（含中間空隙）整體寬度」的正中間；高度不變（COVER_NAME_CENTER_Y）
 // 塔還沒讀好之前先用 COVER_NAME_CENTER_X
 let coverNameBoxEl = null;
+let duoNameBoxEls = []; // 雙人模式的兩個名字框（也對齊三棟塔的正中間，左右各一個）
 let lockedTowerExtent = null; // 上鎖那棟的左右範圍（原稿座標）
 function alignCoverNameBox() {
   if (!coverNameBoxEl) return;
@@ -9228,6 +11092,7 @@ function alignCoverNameBox() {
 
 // 滑鼠在舞台上的哪一座塔上（用塔身每一列的左右範圍判定，不是整個方框，旁邊的天空不算）
 function coverTowerAt(clientX, clientY) {
+  if (gameMode === "duo") return null; // 雙人封面沒有大樓
   const rect = coverStage.getBoundingClientRect();
   if (rect.width === 0) return null;
   const x = ((clientX - rect.left) / rect.width) * COVER_W;
@@ -9281,7 +11146,6 @@ function startHeightCount(item) {
       coverCountFrame = requestAnimationFrame(step);
     } else {
       num.textContent = String(target); // 移開或跳完：停在真實高度
-      if (p >= 1 && coverHoverTower === item) playSound("cover_count_done"); // 跳完「叮」
     }
   }
   num.textContent = "0";
@@ -9300,13 +11164,27 @@ function setCoverHover(item) {
   coverStage.style.cursor = item ? "pointer" : "";
 }
 
+// 滑鼠在名字框（含打開的名字清單）、按鈕、箭頭這些介面上：不算指到大樓（就算後面剛好是大樓）
+function coverPointerOnUi(target) {
+  return !!(
+    target &&
+    target.closest &&
+    target.closest(".cover-name, button, input, a, .cover-arrow, .mute-button")
+  );
+}
 coverStage.addEventListener("pointermove", function (event) {
+  if (gameMode === "duo") return; // 雙人選塔的 hover 由那座塔自己處理
+  if (coverPointerOnUi(event.target)) {
+    setCoverHover(null);
+    return;
+  }
   setCoverHover(coverTowerAt(event.clientX, event.clientY));
 });
 coverStage.addEventListener("pointerleave", function () {
   setCoverHover(null);
 });
 coverStage.addEventListener("click", function (event) {
+  if (coverPointerOnUi(event.target)) return; // 點在名字框、按鈕上：不是選大樓
   const item = coverTowerAt(event.clientX, event.clientY);
   if (!item) return;
   event.stopPropagation();
@@ -9510,13 +11388,8 @@ const COVER_TITLE_NOTES = [1, 1.122, 1.26, 1.498, 1.682, 2]; // 六個字的音�
 
 // cover.gif 原本的字和後面的藍色光暈：用一塊天空圖（從同一張 cover.gif 旁邊的天空剪下來的）蓋掉，邊緣淡淡融進背景
 // 以後如果換成沒有字、沒有光暈的 cover.gif，把 COVER_TITLE_BG 改成 null 就好
-const COVER_TITLE_BG = {
-  src: "./img/coverTitleBg.png",
-  x: 0,
-  y: 35,
-  w: 838,
-  h: 265,
-};
+// 新的封面背景（coverBg.jpg）本來就沒有字和光暈，所以不用蓋了
+const COVER_TITLE_BG = null;
 
 function buildCoverTitle() {
   const layer = document.createElement("div");
@@ -9536,6 +11409,7 @@ function buildCoverTitle() {
   COVER_TITLE.forEach(function (c, i) {
     const el = document.createElement("img");
     el.className = "cover-title-char";
+    el.style.animationDelay = (-i * 0.37).toFixed(2) + "s"; // 六個字輕輕晃的節奏錯開（style.css 的 title-wiggle）
     el.src = c.src;
     el.alt = c.char;
     el.draggable = false;
@@ -9625,19 +11499,26 @@ function popCoverTitleChar(el, i) {
 // 位置、大小和原稿人物一樣（cover.gif 原稿座標）：中心 x 418、腳底 y 1059、高 737
 // 圖片：img/<prefix>Cover.png（heCover.png、sheCover.png），四周透明的地方會自動裁掉
 const COVER_CHAR_CENTER_X = 418;
-const COVER_CHAR_BOTTOM_Y = 1059;
+const COVER_CHAR_BOTTOM_Y = 1000; // 腳底（往上移了 59，寬螢幕底下被切掉時腳才看得到）
 const COVER_CHAR_HEIGHT = 737;
 // 箭頭：在人物左右兩側、肩膀的高度
 const COVER_ARROW_LEFT_X = 125; // 左箭頭中心 x
 const COVER_ARROW_RIGHT_X = 712; // 右箭頭中心 x
-const COVER_ARROW_Y = 620; // 箭頭中心 y
+const COVER_ARROW_Y = 561; // 箭頭中心 y（跟著人物往上移 59）
 const COVER_ARROW_W = 72; // 箭頭寬（高度照圖片比例）
-// 名字輸入框：放在原本 START 按鈕的位置（右下角），框是 frameName.png（6014×1819，約 3.3 : 1）
+// 名字輸入框：放在原本 START 按鈕的位置（右下角），框是 frameRank02.png（4977×946，約 5.3 : 1）
 const COVER_NAME_CENTER_X = 1353;
 const COVER_NAME_CENTER_Y = 960;
 const COVER_NAME_W = 520; // 框的寬（原稿 px）
-const COVER_NAME_H = Math.round(COVER_NAME_W / (6014 / 1819)); // 框的高：照圖片比例，邊才不會被拉扁
-const COVER_NAME_MAX = 10; // 名字最多幾個字
+const COVER_NAME_RATIO = 4977 / 946; // frameRank02.png 的寬 ÷ 高（換框的圖要改這裡）
+const COVER_NAME_H = Math.round(COVER_NAME_W / COVER_NAME_RATIO); // 框的高：照圖片比例，邊才不會被拉扁
+const COVER_NAME_MAX = 6; // 名字最多幾個字（單人、雙人都一樣）
+// 名字只留前 COVER_NAME_MAX 個字（用 Array.from 才不會把表情符號切一半）
+function clampName(v) {
+  return Array.from(String(v || "").trim())
+    .slice(0, COVER_NAME_MAX)
+    .join("");
+}
 // 預設名字（像明星大亂鬥那樣可以直接選，也可以自己打）；想加就往後加
 const PRESET_NAMES = ["傲嬌的青蛙", "我是奶龍", "膨脹的虱目魚"];
 const NAME_KEY = "ttde_player_name";
@@ -9648,7 +11529,7 @@ const CHAR_SWITCH_MS = 380; // 換人動畫時間（毫秒）
 // 第一次玩先隨機給一個預設名字
 let playerName = "";
 try {
-  playerName = sessionStorage.getItem(NAME_KEY) || "";
+  playerName = clampName(sessionStorage.getItem(NAME_KEY) || "");
   // 舊版本存在電腦上的名字、自己打過的名字清單：清掉
   localStorage.removeItem(NAME_KEY);
   localStorage.removeItem("ttde_custom_names");
@@ -9726,21 +11607,51 @@ function buildCoverCharacters() {
   });
 
   buildCoverNameBox();
+  // 「單人／雙人」切換和雙人版面：在檔案最後面（雙人模式）建立
 }
 
 // 名字輸入框 + 名字清單（點 ▼ 或點輸入框打開；選一個預設名字，或直接自己打）
-function buildCoverNameBox() {
+// opts（雙人模式用；單人不用給）：
+//   get() / set(name)：讀、存名字　tag：左邊的小字　centerX / width：位置和寬度（原稿 px）　extraClass：多加的 class
+let singleNameDoneAt = 0;
+function buildCoverNameBox(opts) {
+  const single = !opts;
+  opts = opts || {
+    get: function () {
+      return playerName;
+    },
+    set: function (v) {
+      playerName = v;
+      try {
+        sessionStorage.setItem(NAME_KEY, playerName); // 只記在這個分頁，不留在電腦上
+      } catch (e) {}
+      updatePlayerNameTag();
+    },
+    tag: "名字",
+    centerX: COVER_NAME_CENTER_X,
+    width: COVER_NAME_W,
+    // 選好名字（點清單、按 Enter、打完字點別的地方）：和雙人一樣「喀」一聲（音調高一點）
+    onDone: function () {
+      const now = performance.now();
+      if (now - singleNameDoneAt < 400) return; // 點清單後輸入框也會失焦，不要響兩次
+      singleNameDoneAt = now;
+      playSound("ui_click", { rate: 1.2 });
+    },
+  };
+  const boxW = opts.width;
+  const boxH = Math.round(boxW / COVER_NAME_RATIO);
   const nameBox = document.createElement("div");
-  nameBox.className = "cover-name";
-  nameBox.style.left = coverPct(COVER_NAME_CENTER_X, COVER_W); // 塔讀好之後會改成三棟塔的正中間（alignCoverNameBox）
-  nameBox.style.top = coverPct(COVER_NAME_CENTER_Y, COVER_H);
-  coverNameBoxEl = nameBox;
-  nameBox.style.width = "calc(var(--u) * " + COVER_NAME_W + ")";
-  nameBox.style.height = "calc(var(--u) * " + COVER_NAME_H + ")";
+  nameBox.className =
+    "cover-name" + (opts.extraClass ? " " + opts.extraClass : "");
+  nameBox.style.left = coverPct(opts.centerX, COVER_W); // 單人：塔讀好之後會改成三棟塔的正中間（alignCoverNameBox）
+  nameBox.style.top = coverPct(opts.centerY || COVER_NAME_CENTER_Y, COVER_H);
+  if (single) coverNameBoxEl = nameBox;
+  nameBox.style.width = "calc(var(--u) * " + boxW + ")";
+  nameBox.style.height = "calc(var(--u) * " + boxH + ")";
 
   const tag = document.createElement("span");
   tag.className = "cover-name-tag";
-  tag.textContent = "名字";
+  tag.textContent = opts.tag;
   nameBox.appendChild(tag);
 
   const input = document.createElement("input");
@@ -9750,9 +11661,18 @@ function buildCoverNameBox() {
   input.placeholder = "選一個或自己打";
   input.autocomplete = "off";
   input.spellcheck = false;
-  input.setAttribute("aria-label", "玩家名字");
-  input.value = playerName;
+  input.setAttribute("aria-label", opts.tag + "的名字");
+  input.value = opts.get();
   nameBox.appendChild(input);
+  // 打中文（注音、拼音）選字時瀏覽器有時會超過 maxLength：選完字再切成最多 COVER_NAME_MAX 個字
+  function cutToMax() {
+    const v = clampName(input.value);
+    if (Array.from(input.value.trim()).length > COVER_NAME_MAX) input.value = v;
+  }
+  input.addEventListener("compositionend", cutToMax);
+  input.addEventListener("input", function (e) {
+    if (!e.isComposing) cutToMax();
+  });
 
   const toggle = document.createElement("button");
   toggle.className = "cover-name-toggle";
@@ -9772,11 +11692,7 @@ function buildCoverNameBox() {
   nameBox.appendChild(list);
 
   function saveName(value) {
-    playerName = value.trim();
-    try {
-      sessionStorage.setItem(NAME_KEY, playerName); // 只記在這個分頁，不留在電腦上
-    } catch (e) {}
-    updatePlayerNameTag();
+    opts.set(clampName(value));
   }
 
   function renderList() {
@@ -9784,7 +11700,7 @@ function buildCoverNameBox() {
     function addItem(name) {
       const item = document.createElement("button");
       item.type = "button";
-      item.className = "cover-name-item" + (name === playerName ? " on" : "");
+      item.className = "cover-name-item" + (name === opts.get() ? " on" : "");
       item.setAttribute("role", "option");
       item.textContent = name;
       item.addEventListener("pointerenter", function () {
@@ -9796,6 +11712,7 @@ function buildCoverNameBox() {
         saveName(name);
         playSound("ui_click");
         closeList();
+        if (opts.onDone) opts.onDone();
       });
       list.appendChild(item);
     }
@@ -9843,6 +11760,7 @@ function buildCoverNameBox() {
     if (event.key === "Enter" || event.key === "Escape") {
       closeList();
       input.blur();
+      if (opts.onDone) opts.onDone();
     }
   });
   input.addEventListener("blur", function () {
@@ -9851,6 +11769,15 @@ function buildCoverNameBox() {
       input.value = PRESET_NAMES[0];
       saveName(PRESET_NAMES[0]);
     }
+    // 雙人：打完字點到別的地方，也算選好了（清單開著、或又回到輸入框就不算）
+    if (opts.onDone)
+      setTimeout(function () {
+        if (
+          !nameBox.classList.contains("open") &&
+          document.activeElement !== input
+        )
+          opts.onDone();
+      }, 180);
   });
   nameBox.addEventListener("click", function (event) {
     event.stopPropagation(); // 點框裡面不要被當成點大樓
@@ -9861,7 +11788,8 @@ function buildCoverNameBox() {
   });
 
   coverStage.appendChild(nameBox);
-  alignCoverNameBox(); // 塔已經讀好的話，馬上對齊三棟塔的正中間
+  if (single) alignCoverNameBox(); // 塔已經讀好的話，馬上對齊三棟塔的正中間
+  return nameBox;
 }
 
 // 換人：dir = 1（右箭頭）往右換下一個、-1（左箭頭）往左換上一個
@@ -9886,7 +11814,6 @@ function switchCoverCharacter(dir) {
   renderCharacterButtons();
   updatePlayerNameTag();
   playSound("whoosh", { rate: 1.3 });
-  playSound("boing", { delay: 0.12 });
 
   const oldEl = coverCharEls[oldId];
   const newEl = coverCharEls[newId];
@@ -10037,7 +11964,7 @@ buildCoverCharacters();
 const NAME_TAG_GAP = 50; // 名字底部離頭頂多少 px
 const PLAYER_BOX_W = player.offsetWidth || 220; // .player 的大小（style.css 的 220×400）
 const PLAYER_BOX_H = player.offsetHeight || 400;
-const playerNameTag = document.createElement("div");
+let playerNameTag = document.createElement("div"); // 雙人模式時會跟著角色切換
 playerNameTag.className = "player-name";
 player.appendChild(playerNameTag);
 
@@ -10107,7 +12034,7 @@ function updatePlayerNameTag() {
   // 吃到金條的 3 秒內，名字後面加上稱號（例如「我是奶龍（土豪）」）
   const text = playerName + (goldActive ? goldSuffix : "");
   playerNameTag.textContent = text;
-  playerNameTag.style.display = text ? "" : "none";
+  playerNameTag.style.display = text || duoActive ? "" : "none";
   playerNameTag.style.bottom =
     PLAYER_BOX_H - headTopInBox() + NAME_TAG_GAP + "px";
 }
@@ -10216,7 +12143,9 @@ if (SHOW_LEVEL_SELECTOR && LEVEL_ORDER.length > 1) {
 // 開始遊戲：隱藏封面、播開場動畫（點封面上的大樓、或 START 按鈕都會呼叫）
 // fromReload：從封面點了另一座塔、重新載入頁面後自動開始（這時瀏覽器還不允許出聲）
 let gameStartRequested = false;
+let introSkipHook = null; // 開場期間按「爬」鍵跳過開場（開場時設定，結束時清掉）
 startButton.addEventListener("click", function () {
+  startButtonImage.src = "./img/buttonStart_01.png"; // 放開就變回原本的圖，不會停在按下去的樣子
   startGame();
 });
 function startGame(opts) {
@@ -10240,32 +12169,27 @@ function startGame(opts) {
   stopCoverBgm(0.5);
   coverScreen.classList.add("hidden");
 
+  // 雙人模式：準備兩位玩家（P1 用封面選的角色和名字，P2 先藏起來，開場結束才登場）
+  if (gameMode === "duo") duoSetup();
+
   // 鎖定遊戲操作
   isIntroPlaying = true;
 
-  // 建立開場 GIF（由上往下滑到塔底）：每一關自己的檔案（LEVELS 裡的 introSlide），
-  // 找不到檔案就用 101 的 backgroundSlide.gif
-  const backgroundSlide = document.createElement("img");
-  backgroundSlide.onerror = function () {
-    backgroundSlide.onerror = null;
-    backgroundSlide.src = "./img/backgroundSlide.gif";
-  };
-  backgroundSlide.src = LEVEL.introSlide || "./img/backgroundSlide.gif";
-  backgroundSlide.classList.add("background-slide");
-  document.body.appendChild(backgroundSlide);
+  // 開場：用這一關的遊戲背景圖（101_01.jpg / burj_01.jpg）由塔頂往下滑到塔底（不用另外的 GIF）
+  const backgroundSlide = createIntroSlide();
 
   // 角色跳跳動畫先準備播放，但保持隱藏
   player.classList.add("intro-playing", "intro-hidden");
   updatePlayerImage();
+  if (duoActive) duoIntroPrepare(); // 雙人：兩個人各用自己角色的跳跳，並排站好
 
   let introGuide = null;
   let introFinished = false;
   let revealTimer = null;
   let finishTimer = null;
 
-  // 背景動畫實際約 1.5 秒就滑到底，之後畫面是靜止的（GIF 全長 9 秒才循環）
-  // 所以滑到底時角色就登場，不需要再等
-  const SLIDE_END_MS = 1800; // 滑到底 + 一點緩衝，可自行微調
+  // 背景滑到底（INTRO_SLIDE_HOLD_MS + INTRO_SLIDE_MOVE_MS）之後角色就登場
+  const SLIDE_END_MS = INTRO_SLIDE_HOLD_MS + INTRO_SLIDE_MOVE_MS + 200; // 滑到底 + 一點緩衝
   const JUMP_MS = 5000; // 角色跳跳（玩法視窗顯示）的時間
 
   // 開場結束：開始計時、播開始音效、顯示「開始」字幕
@@ -10291,6 +12215,8 @@ function startGame(opts) {
 
     // 正式開始，開始計時
     startTimer();
+    introSkipHook = null;
+    if (duoActive) duoOnIntroEnd(); // 雙人：P2 也登場，兩人並排站好
 
     // 開場音樂淡出（被點擊跳過時也一樣），接著開始音效與遊戲背景音樂
     stopIntroBgm(0.4);
@@ -10340,12 +12266,19 @@ function startGame(opts) {
 
   revealTimer = setTimeout(function () {
     // 顯示角色（角色層級比背景動畫高：先顯示角色，再移除背景動畫，畫面不會空一格）
-    player.classList.remove("intro-hidden");
-
-    // 重新播放跳跳 GIF，從第一格開始
-    player.style.backgroundImage = "none";
-    void player.offsetWidth;
-    updatePlayerImage();
+    // 重新播放跳跳 GIF，從第一格開始（雙人：兩個人一起）
+    if (duoActive) duoIntroPrepare(); // 塔的形狀這時一定讀好了，再對一次位置
+    (duoActive ? slots : [null]).forEach(function (s) {
+      const show = function () {
+        player.classList.remove("intro-hidden");
+        player.style.backgroundImage = "none";
+        clearPlayerJumpPuppet(); // 程式動畫也從第一下開始
+        void player.offsetWidth;
+        updatePlayerImage();
+      };
+      if (s) withSlot(s, show);
+      else show();
+    });
 
     // 背景動畫消失
     backgroundSlide.remove();
@@ -10367,8 +12300,60 @@ function startGame(opts) {
 
   // 稍等一下才開始接受「跳過」點擊，避免按開始按鈕的那一下就被當成跳過
   setTimeout(function () {
-    if (!introFinished) document.addEventListener("click", skipIntro, true);
+    if (!introFinished) {
+      document.addEventListener("click", skipIntro, true);
+      // 按「爬」鍵也可以跳過開場
+      introSkipHook = function () {
+        if (!introFinished) finishIntro(true);
+      };
+    }
   }, 400);
+}
+
+// 【開場由上往下滑】直接用遊戲背景圖做，不用另外的 GIF（省檔案大小）
+//   · 圖片寬度 = 畫面寬度（和遊戲畫面的背景一樣），一開始對齊圖的最上面（塔頂）
+//   · 在塔頂停 INTRO_SLIDE_HOLD_MS，再花 INTRO_SLIDE_MOVE_MS 滑到最下面（慢 → 快 → 慢）
+//   · 滑到底時剛好和遊戲畫面一模一樣（底部對齊），移除時看不出接縫
+const INTRO_SLIDE_HOLD_MS = 300; // 一開始在塔頂停多久（毫秒）
+const INTRO_SLIDE_MOVE_MS = 1500; // 從塔頂滑到塔底要多久（毫秒）；想慢一點就調大
+const INTRO_SLIDE_SRC = LEVEL.background || "./img/101_01.jpg";
+function createIntroSlide() {
+  const wrap = document.createElement("div");
+  wrap.className = "background-slide";
+  const img = document.createElement("img");
+  img.className = "background-slide-img";
+  img.alt = "";
+  img.src = INTRO_SLIDE_SRC;
+  wrap.appendChild(img);
+  document.body.appendChild(wrap);
+
+  function start() {
+    if (!wrap.isConnected) return;
+    const travel = img.getBoundingClientRect().height - window.innerHeight; // 要往上移多少才會看到塔底
+    if (travel <= 0) return;
+    img.animate(
+      [
+        { transform: "translateY(0px)", offset: 0 },
+        {
+          transform: "translateY(0px)",
+          offset:
+            INTRO_SLIDE_HOLD_MS / (INTRO_SLIDE_HOLD_MS + INTRO_SLIDE_MOVE_MS),
+          easing: "cubic-bezier(0.65, 0, 0.35, 1)", // 慢 → 快 → 慢
+        },
+        { transform: "translateY(" + -travel + "px)", offset: 1 },
+      ],
+      { duration: INTRO_SLIDE_HOLD_MS + INTRO_SLIDE_MOVE_MS, fill: "forwards" },
+    );
+  }
+  // 圖片通常已經載好了（遊戲畫面的背景就是同一張）；還沒好就等它載好再滑
+  if (img.complete && img.naturalWidth) start();
+  else {
+    img.addEventListener("load", start);
+    img.addEventListener("error", function () {
+      wrap.remove(); // 圖片讀不到：不播滑動，直接看到遊戲畫面
+    });
+  }
+  return wrap;
 }
 
 // 重新載入後自動開始時，瀏覽器不讓網頁自己出聲：等玩家第一次點擊或按鍵再打開聲音
@@ -10391,7 +12376,7 @@ function resumeAudioOnFirstInput() {
 // =========================
 // 【測試用按鈕】左下角兩顆：衝到頂端、無敵。交作業或正式上線前，把 DEBUG_BUTTONS 改成 false 就會消失
 // =========================
-const DEBUG_BUTTONS = false;
+const DEBUG_BUTTONS = true;
 const DEBUG_JUMP_BELOW_TOP = 300; // 「衝到頂端」會停在離登頂還差多少 px（再點 3 次左右就登頂）
 let debugInvincible = false;
 
@@ -10490,9 +12475,2084 @@ if (DEBUG_BUTTONS) {
   requestAnimationFrame(loop);
 })();
 
+// =====================================================================
+// 【雙人模式】兩個玩家在同一座塔上一起爬（同一台電腦、同一個鍵盤）
+// =====================================================================
+// 操作：P1 用 W（爬）A D（左右），P2 用 ↑（爬）← →（左右）
+// 鏡頭：跟著兩人的中間；兩人最多只能拉開一個畫面（領先的人要等對方，見 duoClimbLimit）
+// 碰撞：兩人不會重疊，撞到時「被撞的人」往被撞的方向推開 DUO_PUSH_PX
+// 出局：一個人撞到東西就出局（摔下去），另一個人可以繼續玩；兩個都出局（或時間到）就是「強者的殞落」
+// 結束：有人登頂就結束，直接算分：金幣 × 10 + 剩餘秒數 × 20（沒登頂的人沒有秒數分）；雙人不記排行榜
+//
+// 做法：遊戲原本是為一個人寫的（player、playerX、playerY… 都是全域變數）。
+// 雙人時把每個人的這些變數存在 slots 裡，要處理哪一位，就先把他的變數「換上來」（withSlot），
+// 做完再存回去，原本單人的程式幾乎不用改。
+const DUO_LABELS = ["P1", "P2"];
+const DUO_KEYS = ["p1", "p2"];
+const DUO_CTRL_TEXT = ["W 爬　A D 左右", "↑ 爬　← → 左右"];
+const DUO_PUSH_PX = 100; // 被撞的人往旁邊推多遠（px）
+const DUO_PUSH_COOLDOWN_MS = 450; // 撞一次之後，多久內不會再撞（避免黏在一起一直彈）
+const DUO_START_GAP = 170; // 開局時兩人離中間多遠（px）
+const DUO_SCREEN_MARGIN = 90; // 兩人拉開的距離最多 = 畫面高 - 角色高 - 這個數字（兩個人都看得到）
+const DUO_SCORE_COIN = 10; // 一枚金幣幾分
+const DUO_SCORE_SEC = 20; // 登頂時剩下的每一秒幾分
+
+// 封面雙人版面（原稿座標 1728×1117，雙人封面.pdf）
+// 雙人封面沒有大樓和「今天不搭電梯」：背景換成兩座小山（duoCoverBg.jpg），兩個人各站一座山
+const DUO_COVER = {
+  bg: "./img/duoCoverBg.jpg",
+  chars: [{ x: 330 }, { x: 1400 }], // 兩個角色的中心 x（左邊的山、右邊的山）
+  bottomY: 1015, // 腳底（寬螢幕上下會被切掉約 80px，腳要留在這之上）
+  height: 740, // 角色高（和單人差不多大）
+  arrowOff: 290, // 換人箭頭離角色中心多遠（太靠畫面邊邊的會被拉回 arrowMinX～COVER_W - arrowMinX 之內）
+  arrowMinX: 52,
+  arrowY: 575, // 箭頭中心 y
+  arrowW: 68,
+  nameY: 195, // 頭上名字（和選名字的框）的中心 y
+  nameW: 400, // 選名字的框多寬（高照 frameRank02 的比例）
+  // 中間的 VS：V、S 兩張圖分開，各自飛進來、撞一下，之後輕輕抖（手繪感）
+  //   點 VS 就開始遊戲（關卡 = 上次選的塔；雙人封面沒有大樓）
+  vs: [
+    { src: "./img/V.png", x: 796, y: 548, h: 230, from: -1 },
+    { src: "./img/S.png", x: 936, y: 528, h: 230, from: 1 },
+  ],
+  vsBg: { src: "./img/vsBg.png", x: 866, y: 540, size: 380 }, // VS 後面的背景圖：中心、大小
+  // 「單人／雙人」切換：單人、雙人封面都在同一個位置（畫面最下面正中間，style.css 的 .cover-mode）
+  //   高度和單人的名字框一樣，三個框排成同一條（名字框緊接在右邊，間距 gap）
+  mode: { x: 828, y: 960, w: 150, h: COVER_NAME_H, gap: 14 },
+  modeDuoX: 864, // 雙人時移到兩座山中間
+};
+
+// 兩位玩家在封面選的角色和名字（記在這個分頁裡；預設：P1 用單人選的角色，P2 用另一個）
+let duoChars = (function () {
+  let v = null;
+  try {
+    v = JSON.parse(sessionStorage.getItem("ttde_duo_chars") || "null");
+  } catch (e) {}
+  if (Array.isArray(v) && CHARACTERS[v[0]] && CHARACTERS[v[1]]) return v;
+  const other = CHARACTER_ORDER.find(function (id) {
+    return id !== currentCharacterId;
+  });
+  return [currentCharacterId, other || currentCharacterId];
+})();
+let duoNames = (function () {
+  let v = null;
+  try {
+    v = JSON.parse(sessionStorage.getItem("ttde_duo_names") || "null");
+  } catch (e) {}
+  if (Array.isArray(v) && v.length === 2) return v.map(clampName);
+  const other = PRESET_NAMES.find(function (n) {
+    return n !== playerName;
+  });
+  return [playerName, other || PRESET_NAMES[1]];
+})();
+function saveDuoChoices() {
+  try {
+    sessionStorage.setItem("ttde_duo_chars", JSON.stringify(duoChars));
+    sessionStorage.setItem("ttde_duo_names", JSON.stringify(duoNames));
+  } catch (e) {}
+}
+
+// ---------- 切換「目前處理哪一位玩家」 ----------
+function slotSave(s) {
+  s.player = player;
+  s.playerNameTag = playerNameTag;
+  s.currentCharacterId = currentCharacterId;
+  s.playerName = playerName;
+  s.playerScale = playerScale;
+  s.playerX = playerX;
+  s.playerY = playerY;
+  s.collectedCoins = collectedCoins;
+  s.movingLeft = movingLeft;
+  s.movingRight = movingRight;
+  s.isClimbing = isClimbing;
+  s.isDashing = isDashing;
+  s.climbRightHand = climbRightHand;
+  s.climbBounce = climbBounce;
+  s.climbingTimer1 = climbingTimer1;
+  s.climbingTimer2 = climbingTimer2;
+  s.climbSlideTimer = climbSlideTimer;
+  s.arrowPrevY = arrowPrevY;
+  s.dash = dash;
+  s.starActive = starActive;
+  s.starUntil = starUntil;
+  s.starOrbitEl = starOrbitEl;
+  s.magnetActive = magnetActive;
+  s.magnetUntil = magnetUntil;
+  s.magnetFxEl = magnetFxEl;
+  s.magnetLastTime = magnetLastTime;
+  s.devilActive = devilActive;
+  s.devilUntil = devilUntil;
+  s.devilOrbitEl = devilOrbitEl;
+  s.goldActive = goldActive;
+  s.goldUntil = goldUntil;
+  s.goldEaten = goldEaten;
+  s.goldSuffix = goldSuffix;
+  s.goldNextSpray = goldNextSpray;
+  s.goldLastClink = goldLastClink;
+  s.lastPlayerLeft = lastPlayerLeft;
+  s.lastMoveTime = lastMoveTime;
+  s.moveCarry = moveCarry;
+  s.comboChain = comboChain;
+  s.comboTimes = comboTimes;
+}
+function slotLoad(s) {
+  player = s.player;
+  playerNameTag = s.playerNameTag;
+  currentCharacterId = s.currentCharacterId;
+  playerName = s.playerName;
+  playerScale = s.playerScale;
+  playerX = s.playerX;
+  playerY = s.playerY;
+  collectedCoins = s.collectedCoins;
+  movingLeft = s.movingLeft;
+  movingRight = s.movingRight;
+  isClimbing = s.isClimbing;
+  isDashing = s.isDashing;
+  climbRightHand = s.climbRightHand;
+  climbBounce = s.climbBounce;
+  climbingTimer1 = s.climbingTimer1;
+  climbingTimer2 = s.climbingTimer2;
+  climbSlideTimer = s.climbSlideTimer;
+  arrowPrevY = s.arrowPrevY;
+  dash = s.dash;
+  starActive = s.starActive;
+  starUntil = s.starUntil;
+  starOrbitEl = s.starOrbitEl;
+  magnetActive = s.magnetActive;
+  magnetUntil = s.magnetUntil;
+  magnetFxEl = s.magnetFxEl;
+  magnetLastTime = s.magnetLastTime;
+  devilActive = s.devilActive;
+  devilUntil = s.devilUntil;
+  devilOrbitEl = s.devilOrbitEl;
+  goldActive = s.goldActive;
+  goldUntil = s.goldUntil;
+  goldEaten = s.goldEaten;
+  goldSuffix = s.goldSuffix;
+  goldNextSpray = s.goldNextSpray;
+  goldLastClink = s.goldLastClink;
+  lastPlayerLeft = s.lastPlayerLeft;
+  lastMoveTime = s.lastMoveTime;
+  moveCarry = s.moveCarry;
+  comboChain = s.comboChain;
+  comboTimes = s.comboTimes;
+}
+// 在玩家 s 的狀態裡執行 fn（s 是 null = 單人，直接執行）
+// 執行期間排的 setTimeout，之後執行時也會自動回到 s 的狀態（例如爬樓動作換圖的計時）
+function withSlot(s, fn) {
+  if (!s || s === activeSlot) return fn();
+  const prev = activeSlot;
+  if (prev) slotSave(prev);
+  slotLoad(s);
+  activeSlot = s;
+  const realSetTimeout = window.setTimeout;
+  window.setTimeout = function (cb, ms) {
+    const args = Array.prototype.slice.call(arguments, 2);
+    return realSetTimeout(function () {
+      withSlot(s, function () {
+        cb.apply(null, args);
+      });
+    }, ms);
+  };
+  try {
+    return fn();
+  } finally {
+    window.setTimeout = realSetTimeout;
+    slotSave(s);
+    if (prev) {
+      slotLoad(prev);
+      activeSlot = prev;
+    }
+  }
+}
+// 讓 slots 裡的資料是最新的（目前裝在全域變數裡的那一位，先存回去）
+function slotFresh() {
+  if (activeSlot) slotSave(activeSlot);
+}
+function aliveSlots() {
+  return slots.filter(function (s) {
+    return !s.dead;
+  });
+}
+
+// ---------- 開始遊戲：準備兩位玩家 ----------
+function duoSetup() {
+  duoActive = true;
+  document.body.classList.add("duo-mode");
+  // P1：用原本的角色元素
+  currentCharacterId = duoChars[0];
+  playerName = duoNames[0];
+  const s0 = { index: 0, key: DUO_KEYS[0], label: DUO_LABELS[0], dead: false };
+  slotSave(s0);
+  slots.push(s0);
+  activeSlot = s0;
+  // P2：新的角色元素（開場結束才登場）
+  const el = document.createElement("div");
+  el.className = "player p2";
+  el.style.visibility = "hidden";
+  const tag = document.createElement("div");
+  tag.className = "player-name";
+  el.appendChild(tag);
+  player.parentNode.insertBefore(el, player.nextSibling);
+  const s1 = Object.assign({}, s0, {
+    index: 1,
+    key: DUO_KEYS[1],
+    label: DUO_LABELS[1],
+    player: el,
+    playerNameTag: tag,
+    currentCharacterId: duoChars[1],
+    playerName: duoNames[1],
+    comboTimes: [],
+    dash: null,
+    starOrbitEl: null,
+    magnetFxEl: null,
+    devilOrbitEl: null,
+    climbBounce: null,
+    lastPlayerLeft: null,
+  });
+  slots.push(s1);
+  player.classList.add("p1");
+  slots.forEach(function (s) {
+    withSlot(s, updatePlayerNameTag);
+  });
+  buildDuoHud();
+  console.log(
+    "雙人模式：P1",
+    duoChars[0],
+    duoNames[0],
+    "／ P2",
+    duoChars[1],
+    duoNames[1],
+  );
+}
+
+// 開場一開始：兩個人都先站到並排的位置，各自準備播自己角色的跳跳 GIF（先藏著，背景滑到底才出現）
+function duoIntroPrepare() {
+  let cx = 0;
+  withSlot(slots[0], function () {
+    playerY = 0;
+    placePlayerAtStart(); // 先找到塔底中間
+    cx = playerX;
+  });
+  slots.forEach(function (s, i) {
+    withSlot(s, function () {
+      playerX = duoFitX(cx + (i === 0 ? -DUO_START_GAP : DUO_START_GAP), 0);
+      s.introX = playerX; // 開場結束時就站在這裡（不會跳一下）
+      playerY = 0;
+      player.style.left = playerX + "px";
+      player.style.visibility = "";
+      player.classList.add("intro-playing", "intro-hidden");
+      updatePlayerImage();
+      updatePlayerNameTag();
+    });
+  });
+  // 開場結束時 finishIntro 會把 P1 放回中間，duoOnIntroEnd 再照一樣的距離分開（位置不會跳）
+}
+
+// 開場結束：兩人並排站在塔底
+function duoOnIntroEnd() {
+  const cx = playerX;
+  slots.forEach(function (s, i) {
+    withSlot(s, function () {
+      // 開場時站的位置還在塔上就留在原地；不行才重新找
+      const keep =
+        typeof s.introX === "number" &&
+        (!buildingPixels || isPlayerInsideBuilding(s.introX, 0, BODY_RATIO));
+      playerX = keep
+        ? s.introX
+        : duoFitX(cx + (i === 0 ? -DUO_START_GAP : DUO_START_GAP), 0);
+      playerY = 0;
+      lastPlayerLeft = null;
+      player.style.left = playerX + "px";
+      player.style.visibility = "";
+      player.classList.remove("intro-playing", "intro-hidden");
+      updatePlayerImage();
+      updatePlayerNameTag();
+      s.prevX = playerX;
+      s.prevY = playerY;
+      s.pushUntil = 0;
+    });
+  });
+  heightCounterElement.style.display = "none";
+  duoSyncCamera();
+}
+
+// 在高度 y 找一個角色站得住的 x（先試 x，不行就往塔身中心挪）
+function duoFitX(x, y) {
+  if (!buildingPixels || isPlayerInsideBuilding(x, y, BODY_RATIO)) return x;
+  const c = getBuildingCenterX(y);
+  const dir = c === null ? 1 : Math.sign(c - x) || 1;
+  for (let off = 5; off <= 600; off += 5) {
+    if (isPlayerInsideBuilding(x + dir * off, y, BODY_RATIO))
+      return x + dir * off;
+  }
+  return c === null ? x : c;
+}
+
+// 領先的人最多能爬到哪裡（另一個人的高度 + 一個畫面）；另一個人出局了就不限制
+function duoClimbLimit() {
+  const other = slots.find(function (s) {
+    return s !== activeSlot && !s.dead;
+  });
+  if (!other) return Infinity;
+  return (
+    other.playerY +
+    Math.max(
+      200,
+      gameScreen.clientHeight - player.offsetHeight - DUO_SCREEN_MARGIN,
+    )
+  );
+}
+
+// ---------- 每一幀：兩人互撞、鏡頭、計分框 ----------
+function duoAfterFrame(now) {
+  slotFresh();
+  if (!isIntroPlaying && !endingStarted && !winStarted) {
+    duoResolveCollision(now);
+    duoSyncCamera();
+  }
+  slotFresh();
+  slots.forEach(function (s) {
+    s.prevX = s.playerX;
+    s.prevY = s.playerY;
+  });
+  duoUpdateHud();
+}
+
+// 身體的判定框（世界座標）：比碰東西的框再窄一點，兩人可以站得很近
+function duoBodyBox(s) {
+  const halfW = (s.player.offsetWidth * s.playerScale) / 2;
+  const h = s.player.offsetHeight * s.playerScale;
+  return {
+    x0: s.playerX - halfW * 0.55,
+    x1: s.playerX + halfW * 0.55,
+    y0: s.playerY + h * 0.05,
+    y1: s.playerY + h * 0.9,
+  };
+}
+
+function duoResolveCollision(now) {
+  const a = slots[0];
+  const b = slots[1];
+  if (!a || !b || a.dead || b.dead) return;
+  if (now < (a.pushUntil || 0)) return;
+  const A = duoBodyBox(a);
+  const B = duoBodyBox(b);
+  if (!(A.x0 < B.x1 && B.x0 < A.x1 && A.y0 < B.y1 && B.y0 < A.y1)) return;
+
+  // 誰撞誰：這一幀往對方那邊移動比較多的人是「撞人的」，另一個是「被撞的」
+  function approach(s, o) {
+    return (
+      (s.playerX - (s.prevX ?? s.playerX)) *
+        (Math.sign(o.playerX - s.playerX) || 0) +
+      (s.playerY - (s.prevY ?? s.playerY)) *
+        (Math.sign(o.playerY - s.playerY) || 0)
+    );
+  }
+  const hitter = approach(a, b) >= approach(b, a) ? a : b;
+  const victim = hitter === a ? b : a;
+  const dir =
+    Math.sign(victim.playerX - hitter.playerX) || (victim === b ? 1 : -1);
+
+  // 往被撞的方向推開；那邊是牆壁推不動，就改成把撞人的推回去
+  let moved = duoPush(victim, dir);
+  if (!moved) moved = duoPush(hitter, -dir);
+  a.pushUntil = b.pushUntil = now + DUO_PUSH_COOLDOWN_MS;
+
+  // 「碰！」：撞到的地方冒出吃金幣那種手繪爆炸，配一聲彈簧
+  const midX = (a.playerX + b.playerX) / 2;
+  const midY = (Math.max(A.y0, B.y0) + Math.min(A.y1, B.y1)) / 2;
+  spawnCoinPop(midX, midY - 35);
+  playSound("bump");
+}
+
+// 把玩家 s 往 dir 方向推最多 DUO_PUSH_PX（推到塔身邊緣就停）；回傳實際推了多遠
+function duoPush(s, dir) {
+  return withSlot(s, function () {
+    const W = gameScreen.clientWidth;
+    const half = player.offsetWidth / 2;
+    for (let off = DUO_PUSH_PX; off >= 10; off -= 5) {
+      const tx = playerX + dir * off;
+      if (tx < half || tx > W - half) continue;
+      if (
+        isPlayerInsideBuilding(tx, playerY, BODY_RATIO) &&
+        !isBlockedByZones(tx, playerY)
+      ) {
+        playerX = tx;
+        lastPlayerLeft = playerX;
+        player.style.transition = "bottom 0.22s ease-out, left 0.16s ease-out";
+        player.style.left = playerX + "px";
+        setTimeout(function () {
+          if (!isDashing) player.style.transition = "";
+        }, 200);
+        // 被撞的人身體歪一下
+        player.animate(
+          [
+            { transform: "translateX(-50%) rotate(0deg)" },
+            {
+              transform:
+                "translateX(-50%) rotate(" +
+                dir * 10 +
+                "deg) scale(1.05, 0.95)",
+              offset: 0.35,
+            },
+            { transform: "translateX(-50%) rotate(0deg)" },
+          ],
+          { duration: 320, easing: "ease-out" },
+        );
+        return off;
+      }
+    }
+    return 0;
+  });
+}
+
+// 鏡頭：跟著還活著的人的中間
+function duoSyncCamera() {
+  slotFresh();
+  const alive = aliveSlots();
+  const list = alive.length ? alive : slots;
+  if (!list.length) return;
+  const ph = list[0].player.offsetHeight;
+  let mid = 0;
+  list.forEach(function (s) {
+    mid += s.playerY;
+  });
+  mid /= list.length;
+  cameraY = Math.min(
+    Math.max(0, mid - (gameScreen.clientHeight - ph) / 2),
+    worldHeight - gameScreen.clientHeight,
+  );
+  slots.forEach(function (s) {
+    s.player.style.bottom = s.playerY - cameraY + "px";
+  });
+  gameScreen.style.backgroundPositionY = `calc(100% + ${cameraY}px)`;
+  coinLayer.style.bottom = -cameraY + "px";
+  planeLayer.style.bottom = -cameraY + "px";
+  arrowLayer.style.bottom = -cameraY + "px";
+}
+
+// ---------- 左上角兩個人的金幣框 ----------
+let duoHudEls = [];
+// 遊戲中的雙人資訊：畫面左邊是左邊玩家（P1）、右邊是右邊玩家（P2），各兩個黃框：金幣、高度
+// 剩餘秒數放在畫面正中間上方（style.css 的 .duo-mode .game-timer）；不寫 P1 / P2
+function buildDuoHud() {
+  document.querySelector(".coin-counter").style.display = "none";
+  duoHudEls = DUO_KEYS.map(function (key) {
+    const side = document.createElement("div");
+    side.className = "duo-hud-side duo-hud-" + key;
+    const coin = document.createElement("div");
+    coin.className = "duo-hud";
+    const height = document.createElement("div");
+    height.className = "duo-hud";
+    side.appendChild(coin);
+    side.appendChild(height);
+    gameScreen.appendChild(side);
+    return { el: side, coin: coin, height: height };
+  });
+  duoUpdateHud();
+}
+function duoUpdateHud() {
+  slots.forEach(function (s, i) {
+    const h = duoHudEls[i];
+    if (!h) return;
+    const y = s === activeSlot ? playerY : s.playerY;
+    const coins = s === activeSlot ? collectedCoins : s.collectedCoins;
+    const meters =
+      isFinite(winY) && winY > 0
+        ? Math.round(
+            Math.min(1, Math.max(0, (y || 0) / winY)) * LEVEL.realHeightM,
+          )
+        : 0;
+    const c = "金幣 " + coins + " / " + totalCoins;
+    const t = s.dead ? "出局" : "高度：" + meters + " 公尺";
+    if (h.coin.textContent !== c) h.coin.textContent = c;
+    if (h.height.textContent !== t) h.height.textContent = t;
+    h.el.classList.toggle("out", !!s.dead);
+  });
+}
+
+// ---------- 出局 ----------
+// 回傳 true：已經處理好（一個人出局、遊戲繼續；或時間到大家一起摔）；false：交給 startEndingAll（最後一個人出局）
+function duoHandleEnding(reason) {
+  slotFresh();
+  const alive = aliveSlots();
+  if (reason === "時間到！") {
+    // 時間到：還活著的人一起摔下去，然後「強者的殞落」
+    if (!alive.length) return false;
+    alive.slice(1).forEach(function (o) {
+      withSlot(o, function () {
+        o.dead = true;
+        movingLeft = movingRight = false;
+        playLoseAnimation();
+      });
+    });
+    withSlot(alive[0], function () {
+      alive[0].dead = true;
+      startEndingAll(reason);
+    });
+    return true;
+  }
+  const me = activeSlot;
+  if (!me || me.dead) return true;
+  me.dead = true;
+  if (alive.length <= 1) return false; // 最後一個人也出局了：整局結束
+
+  // 只有這個人出局，另一個人繼續
+  movingLeft = false;
+  movingRight = false;
+  isClimbing = false;
+  clearTimeout(climbingTimer1);
+  clearTimeout(climbingTimer2);
+  if (dash) {
+    dash = null;
+    isDashing = false;
+  }
+  playLoseAnimation();
+  playSound(ENDING_HIT_SOUND[reason] || "hit");
+  playSound("slide_whistle", { delay: 0.12 });
+  playSound("voice_fall", { delay: 0.1 });
+  playerNameTag.style.display = "none";
+  duoToast(me, (me.playerName || me.label) + " 出局！");
+  console.log(me.label, "出局：", reason);
+  duoSyncCamera();
+  return true;
+}
+
+// 畫面中間跳出「P1 出局！」（手繪爆炸框，1.6 秒後消失）
+function duoToast(s, text) {
+  const el = document.createElement("div");
+  el.className = "duo-toast duo-toast-" + s.key;
+  const svg = makeSvg(40);
+  svg.setAttribute("preserveAspectRatio", "none");
+  svg.appendChild(
+    outlined("polygon", {
+      points: starPoints(16, 19.5, 15.5, 1.3),
+      fill: "#fff3b0",
+    }),
+  );
+  el.appendChild(svg);
+  const t = document.createElement("span");
+  t.textContent = text;
+  el.appendChild(t);
+  document.body.appendChild(el);
+  el.animate(
+    [
+      {
+        transform: "translate(-50%, -50%) scale(0.3) rotate(-8deg)",
+        opacity: 0,
+      },
+      {
+        transform: "translate(-50%, -50%) scale(1.1) rotate(3deg)",
+        opacity: 1,
+        offset: 0.15,
+      },
+      {
+        transform: "translate(-50%, -50%) scale(1) rotate(0deg)",
+        opacity: 1,
+        offset: 0.8,
+      },
+      {
+        transform: "translate(-50%, -50%) scale(0.9) rotate(0deg)",
+        opacity: 0,
+      },
+    ],
+    { duration: 1600, easing: "ease-out" },
+  ).onfinish = function () {
+    el.remove();
+  };
+}
+
+// ---------- 對戰結果（有人登頂時）----------
+// 背景和成功畫面一樣（封面背景＋大樓）；左邊兩個角色，右邊兩張成績卡（金幣分＋秒數分＝總分），分數高的戴獎盃
+// 雙人結算：輸的人掉下來用的跳跳 GIF（1728×1117）——角色在第一格的中心 x、腳底 y、身高（原始像素）
+const DUO_FALL_GIFS = {
+  he: {
+    puppet: "intro",
+    rig: "he",
+    canvasW: 1728,
+    cx: 896,
+    bottom: 1091,
+    charH: 407,
+  }, // 程式動畫
+  she: { puppet: "intro", canvasW: 1728, cx: 864, bottom: 1116, charH: 386 }, // 程式動畫（SHE_JUMP.intro）
+};
+// 雙人獎狀（和單人共用 certificate.png 原稿，3034×3781）上那段話的位置（獎狀圖的像素）
+//   x、y：左上角　w、h：範圍（底色和紙一樣，會蓋住圖上的英文標籤）　fontSize：字的大小　charMs：幾毫秒寫一個字
+const DUO_CERT_SRC = "./img/certificate.png"; // 雙人也用單人的原稿獎狀（有 DATE 那條線）；上面的英文標籤會被那段話的底色蓋住
+// （備用）如果雙人獎狀換成和單人不一樣大的圖：在這裡寫它的大小和各欄位位置，再打開上面的 certLayout
+//   下面是 2280×3823 那張瘦長版的設定
+const DUO_CERT_LAYOUT = {
+  imgW: 2280,
+  imgH: 3823,
+  // 那段話：「證書」下面
+  body: { x: 300, y: 1330, w: 1690, h: 1250, fontSize: 125, charMs: 55 },
+  // 「合格」章：左下（右下角有緞帶）
+  stamp: { x: 330, y: 2700, w: 760, h: 761 },
+  // 日期：章的右邊
+  fields: { date: { cx: 1480, y: 3080 }, fontSize: 100 },
+};
+// 現在的雙人獎狀和單人一樣大（3034×3781）：那段話的位置（獎狀圖的像素）
+const DUO_CERT_BODY = {
+  x: 360,
+  y: 1330,
+  w: 2310,
+  h: 1000,
+  fontSize: 135,
+  charMs: 55,
+};
+const DUO_RESULT = {
+  chars: [{ x: 250 }, { x: 640 }],
+  charH: 600,
+  title: { src: "./img/duoResult.png", x: 1200, y: 80, w: 420 }, // 標題字圖 RESULT（2758×660；沒有就用文字「對戰結果」）；y 是字圖的上緣
+  cards: [{ x: 1010 }, { x: 1390 }],
+  cardY: 250, // 卡片上緣
+  cardW: 340,
+  cardH: 465, // 照 duoCard.png（1882×2575）的比例
+  // 卡片上各欄位的位置（卡片寬、高的 %；照 duoCard.png 上「EARN GOLD COINS:」「USE TIME:」的位置）
+  cardFields: {
+    name: { y: 27 }, // 名字（置中）
+    coins: { x: 55, y: 45.2 }, // EARN GOLD COINS: 後面
+    time: { x: 35, y: 60.6 }, // USE TIME: 後面
+    total: { y: 80 }, // 下面空白處：最後的分數（置中）
+  },
+  replayY: 930,
+  // 輸的人：背景裡從上往下摔（lose.gif），角色中心 x、角色大小（畫面上約幾 px 高）
+  loseXRange: [120, 1620], // 每次隨機出現的位置：角色中心 x 的範圍
+  loseFallMs: 1600, // 從畫面最上面掉到最下面花多久
+  loseCharH: 150, // 小小的
+
+  loseEveryMs: 5000, // 每隔多久摔一次
+  loseDelayMs: 300, // 結算畫面出現後多久開始摔
+  cardsDelayMs: 1000, // 成績卡多久之後彈出來
+  // 贏的人的獎狀（比單人小一點、高一點，下面留位置給 replay）
+  cert: { centerX: 1265, centerY: 558, height: 815 }, // 上下置中（畫面高 1117 的一半）
+  // REPLAY：平放在畫面右下角（離右邊、下面各多少，原稿座標的 px；寬螢幕上下被切掉也一樣貼角落）
+  replayCorner: { right: 36, bottom: 28 },
+};
+function duoScores() {
+  slotFresh();
+  const secLeft = Math.max(0, Math.floor(remainingMs / 1000));
+  return slots.map(function (s) {
+    const coinPts = s.collectedCoins * DUO_SCORE_COIN;
+    const top = s === duoWinner;
+    const secPts = top ? secLeft * DUO_SCORE_SEC : 0;
+    const useSec = top ? elapsedMs / 1000 : 0; // 爬到頂用了幾秒（卡片上 USE TIME 寫這個）
+    return {
+      slot: s,
+      coins: s.collectedCoins,
+      coinPts: coinPts,
+      top: top,
+      sec: top ? secLeft : 0,
+      secPts: secPts,
+      useSec: useSec,
+      total: coinPts + secPts,
+    };
+  });
+}
+
+function showDuoResult() {
+  const scores = duoScores();
+  const best = Math.max(scores[0].total, scores[1].total);
+  const tie = scores[0].total === scores[1].total;
+
+  const screen = document.createElement("div");
+  screen.className = "success-screen duo-result";
+  const stage = document.createElement("div");
+  stage.className = "success-stage";
+  screen.appendChild(stage);
+  function pct(v, total) {
+    return (v / total) * 100 + "%";
+  }
+  const bg = document.createElement("img");
+  bg.className = "success-media";
+  bg.alt = "";
+  const ready = new Promise(function (resolve) {
+    bg.onload = resolve;
+    bg.onerror = resolve;
+    setTimeout(resolve, 1500);
+  });
+  bg.src = SUCCESS_BG_SRC;
+  stage.appendChild(bg);
+  buildSceneDecor(stage);
+  // 輸的人：在背景（塔的後面）從上往下摔下去（lose.gif / she_lose.gif，播一次）
+  const winIdx = tie ? -1 : scores[0].total === best ? 0 : 1;
+  const loseIdx = winIdx < 0 ? -1 : 1 - winIdx;
+  if (loseIdx >= 0) {
+    // 輸的人：用他自己的跳跳 GIF（he_jumpjump.gif / she_jumpjump.gif，手腳一直揮），
+    // 程式讓他從畫面最上面翻滾著掉到最下面（像 lose.gif 的摔落），每 loseEveryMs 在隨機位置掉一次
+    const lid = scores[loseIdx].slot.currentCharacterId;
+    const jf = DUO_FALL_GIFS[lid] || DUO_FALL_GIFS.he;
+    const jsrc =
+      jumpjumpAvailable[CHARACTERS[lid].prefix] === false
+        ? DUO_FALL_GIFS.he.src
+        : jf.src;
+    const jg =
+      jumpjumpAvailable[CHARACTERS[lid].prefix] === false
+        ? DUO_FALL_GIFS.he
+        : jf;
+    const lk = DUO_RESULT.loseCharH / jg.charH; // GIF 原始像素 → 畫面（原稿）像素
+    let first = true;
+    function dropOnce() {
+      if (!screen.isConnected) return;
+      const x =
+        DUO_RESULT.loseXRange[0] +
+        Math.random() * (DUO_RESULT.loseXRange[1] - DUO_RESULT.loseXRange[0]);
+      // 外框只是一個點（角色身體中心），轉圈也是繞著它轉
+      const holder = document.createElement("div");
+      holder.className = "duo-result-fall";
+      holder.style.left = pct(x, SUCCESS_W);
+      holder.style.top = pct(-DUO_RESULT.loseCharH, SUCCESS_H); // 從畫面最上面外面開始
+      let img;
+      if (jg.puppet) {
+        img = makeJumpPuppet(jg, 0.4); // 小小的，解析度不用高
+      } else {
+        img = document.createElement("img");
+        img.alt = "";
+        img.src = jsrc;
+      }
+      img.style.width = "calc(var(--u) * " + (jg.canvasW * lk).toFixed(1) + ")";
+      img.style.left = "calc(var(--u) * " + (-jg.cx * lk).toFixed(1) + ")";
+      img.style.top =
+        "calc(var(--u) * " +
+        (-(jg.bottom - jg.charH / 2) * lk).toFixed(1) +
+        ")";
+      holder.appendChild(img);
+      // 放在背景：雲和草的上面、角色和成績卡的下面
+      const decor = stage.querySelector(".scene-decor");
+      stage.insertBefore(holder, decor ? decor.nextSibling : stage.firstChild);
+      if (first) {
+        first = false;
+        playSound("slide_whistle");
+        playSound("voice_fall", { delay: 0.1 });
+      }
+      const u = stage.getBoundingClientRect().height / SUCCESS_H; // 原稿 1px = 畫面幾 px
+      const fallPx = (SUCCESS_H + DUO_RESULT.loseCharH * 2) * u;
+      const spin = (Math.random() < 0.5 ? -1 : 1) * (420 + Math.random() * 240); // 翻幾圈、往哪邊轉
+      const drift = (Math.random() * 2 - 1) * 80 * u; // 掉的時候往左或往右偏一點
+      holder.animate(
+        [
+          { transform: "translate(0, 0) rotate(0deg)" },
+          {
+            transform:
+              "translate(" +
+              drift * 0.3 +
+              "px, " +
+              fallPx * 0.25 +
+              "px) rotate(" +
+              spin * 0.35 +
+              "deg)",
+            offset: 0.4,
+          },
+          {
+            transform:
+              "translate(" +
+              drift +
+              "px, " +
+              fallPx +
+              "px) rotate(" +
+              spin +
+              "deg)",
+          },
+        ],
+        {
+          duration: DUO_RESULT.loseFallMs,
+          easing: "ease-in",
+          fill: "forwards",
+        },
+      ).onfinish = function () {
+        holder.remove();
+      };
+      setTimeout(dropOnce, DUO_RESULT.loseEveryMs);
+    }
+    setTimeout(dropOnce, DUO_RESULT.loseDelayMs);
+  }
+  // 雙人結算的背景不放大樓
+
+  // 贏的人：和單人一樣大、一樣位置，在左下草地上跳（平手：兩個人都跳，站在原本的兩個位置）
+  scores.forEach(function (sc, i) {
+    if (!tie) {
+      if (i !== winIdx) return;
+      const g0 =
+        SUCCESS_CHAR_GIFS[sc.slot.currentCharacterId] || SUCCESS_CHAR_GIFS.he;
+      const k0 = SUCCESS_CHAR.height / g0.charH;
+      const winTag = addJumpNameTag(
+        stage,
+        g0,
+        k0,
+        SUCCESS_CHAR.centerX,
+        SUCCESS_CHAR.bottomY,
+        sc.slot.playerName,
+      );
+      const wi = makeSuccessJumper(g0, k0, winTag); // 跳完不停頓，直接從頭再跳
+      wi.style.width = pct(g0.canvasW * k0, SUCCESS_W);
+      wi.style.left = pct(SUCCESS_CHAR.centerX - g0.cx * k0, SUCCESS_W);
+      wi.style.top = pct(SUCCESS_CHAR.bottomY - g0.bottom * k0, SUCCESS_H);
+      stage.appendChild(wi);
+      return;
+    }
+    const id = sc.slot.currentCharacterId;
+    const win = !tie && sc.total === best;
+    const g = SUCCESS_CHAR_GIFS[id] || SUCCESS_CHAR_GIFS.he;
+    const k = DUO_RESULT.charH / g.charH;
+    let img = document.createElement("img");
+    img.className = "success-char";
+    img.alt = "";
+    if (win || tie) {
+      if (g.puppet)
+        img = makeSuccessJumper(g, k, null); // she：程式動畫
+      else img.src = g.src;
+      img.style.width = pct(g.canvasW * k, SUCCESS_W);
+      img.style.left = pct(DUO_RESULT.chars[i].x - g.cx * k, SUCCESS_W);
+      img.style.top = pct(SUCCESS_CHAR.bottomY - g.bottom * k, SUCCESS_H);
+    } else {
+      // 輸的人：站著的封面圖（裁好四周透明，高度和贏的人差不多）
+      img.src = "./img/" + CHARACTERS[id].prefix + "Cover.png";
+      img.className = "success-char duo-result-lose-char";
+      img.style.height = pct(DUO_RESULT.charH * 1.05, SUCCESS_H);
+      img.style.left = pct(DUO_RESULT.chars[i].x, SUCCESS_W);
+      img.style.bottom = pct(SUCCESS_H - SUCCESS_CHAR.bottomY, SUCCESS_H);
+    }
+    stage.appendChild(img);
+    // 角色頭上的 P1 / P2
+    const lab = document.createElement("div");
+    lab.className = "duo-result-label duo-tag duo-" + sc.slot.key;
+    lab.textContent = sc.slot.label;
+    lab.style.left = pct(DUO_RESULT.chars[i].x, SUCCESS_W);
+    lab.style.top = pct(
+      SUCCESS_CHAR.bottomY - DUO_RESULT.charH - 70,
+      SUCCESS_H,
+    );
+    stage.appendChild(lab);
+  });
+
+  // 標題：duoResult.png（沒有就用文字「對戰結果」）
+  const title = document.createElement("img");
+  title.className = "duo-result-title";
+  title.alt = "對戰結果";
+  title.style.left = pct(DUO_RESULT.title.x, SUCCESS_W);
+  title.style.top = pct(DUO_RESULT.title.y, SUCCESS_H);
+  title.style.width = pct(DUO_RESULT.title.w, SUCCESS_W);
+  title.onerror = function () {
+    const t = document.createElement("div");
+    t.className = "duo-result-title duo-result-title-text";
+    t.textContent = "對戰結果";
+    t.style.left = title.style.left;
+    t.style.top = title.style.top;
+    title.replaceWith(t);
+  };
+  title.src = DUO_RESULT.title.src;
+  stage.appendChild(title);
+
+  // 兩張成績卡
+  // 卡片位置：贏家的卡一定在左邊、輸家在右邊（平手照 P1、P2）
+  const cardPos = function (i) {
+    if (tie) return i;
+    return i === winIdx ? 0 : 1;
+  };
+  const cards = scores.map(function (sc, i) {
+    const win = !tie && sc.total === best;
+    const card = document.createElement("div");
+    card.className = "duo-card" + (win ? " win" : "");
+    card.style.left = pct(
+      DUO_RESULT.cards[cardPos(i)].x - DUO_RESULT.cardW / 2,
+      SUCCESS_W,
+    );
+    card.style.top = pct(DUO_RESULT.cardY, SUCCESS_H);
+    card.style.width = pct(DUO_RESULT.cardW, SUCCESS_W);
+    card.style.height = pct(DUO_RESULT.cardH, SUCCESS_H);
+    const avatar = document.createElement("div");
+    avatar.className = "duo-card-avatar";
+    const av = LB_AVATARS[sc.slot.currentCharacterId];
+    if (av) avatar.style.backgroundImage = 'url("' + av + '")';
+    card.appendChild(avatar);
+    const name = document.createElement("div");
+    name.className = "duo-card-name";
+    const tag = document.createElement("span");
+    tag.className = "duo-tag duo-" + sc.slot.key;
+    tag.textContent = sc.slot.label + " ";
+    name.appendChild(tag);
+    name.appendChild(document.createTextNode(sc.slot.playerName || ""));
+    card.appendChild(name);
+    // 卡片上的欄位：EARN GOLD COINS: 後面寫金幣、USE TIME: 後面寫時間，下面空白處最後才寫總分
+    const F = DUO_RESULT.cardFields;
+    name.style.top = F.name.y + "%";
+    function field(cls, f) {
+      const v = document.createElement("div");
+      v.className = "duo-card-field " + cls;
+      if (f.x !== undefined) v.style.left = f.x + "%";
+      v.style.top = f.y + "%";
+      card.appendChild(v);
+      return v;
+    }
+    const coinEl = field("duo-card-num", F.coins);
+    const secEl = field("duo-card-num", F.time);
+    const total = field("duo-card-total", F.total);
+    const totalNum = document.createElement("span");
+    totalNum.textContent = "0";
+    total.appendChild(totalNum);
+    total.appendChild(document.createTextNode(" 分"));
+    const badge = document.createElement("div");
+    badge.className = "duo-card-badge";
+    card.appendChild(badge);
+    stage.appendChild(card);
+    return {
+      sc: sc,
+      card: card,
+      coinEl: coinEl,
+      secEl: secEl,
+      totalNum: totalNum,
+      badge: badge,
+      win: win,
+    };
+  });
+
+  function layoutStage() {
+    const scale = Math.max(
+      window.innerWidth / SUCCESS_W,
+      window.innerHeight / SUCCESS_H,
+    );
+    const w = SUCCESS_W * scale;
+    const h = SUCCESS_H * scale;
+    stage.style.width = w + "px";
+    stage.style.height = h + "px";
+    stage.style.left = (window.innerWidth - w) / 2 + "px";
+    stage.style.top = (window.innerHeight - h) / 2 + "px";
+    stage.style.setProperty("--u", scale + "px");
+  }
+  layoutStage();
+  window.addEventListener("resize", layoutStage);
+  document.body.appendChild(screen);
+
+  // 卡片一張一張彈進來 → 數字跳上去 → 贏的人戴獎盃、蓋「WIN!」
+  cards.forEach(function (c, i) {
+    c.card.animate(
+      [
+        { transform: "translateY(60%) scale(0.8)", opacity: 0 },
+        { transform: "translateY(-4%) scale(1.03)", opacity: 1, offset: 0.7 },
+        { transform: "translateY(0) scale(1)", opacity: 1 },
+      ],
+      {
+        duration: 420,
+        delay: DUO_RESULT.cardsDelayMs + i * 180,
+        easing: "ease-out",
+        fill: "backwards",
+      },
+    );
+  });
+  // 數字跳動（和單人獎狀一樣）：金幣「叮叮叮」越跳越高音、時間「答答答」；兩張卡一起跳，音效共用（不會兩倍大聲）
+  let lastCoinTick = 0;
+  let lastTimeTick = 0;
+  function countUpText(el, to, format, ms, onTick) {
+    return new Promise(function (resolve) {
+      el.classList.add("show");
+      const t0 = performance.now();
+      let last = null;
+      function step(t) {
+        if (!screen.isConnected) return resolve();
+        const u = Math.min(1, (t - t0) / ms);
+        const v = to * (1 - Math.pow(1 - u, 3));
+        const text = format(v);
+        el.textContent = text;
+        // 和單人一樣：數字真的有變才響
+        if (onTick && u < 1 && to > 0 && text !== last) onTick(u);
+        last = text;
+        if (u < 1) requestAnimationFrame(step);
+        else {
+          el.textContent = format(to);
+          resolve();
+        }
+      }
+      requestAnimationFrame(step);
+    });
+  }
+  function coinTick(u) {
+    const t = performance.now();
+    if (t - lastCoinTick < 60) return;
+    lastCoinTick = t;
+    playSound("coin_ding", { rate: 1 + u * 0.6, mono: "count" }); // 數金幣：用 coin_ding.mp3（同時只響一個）
+  }
+  function timeTick() {
+    const t = performance.now();
+    if (t - lastTimeTick < 90) return;
+    lastTimeTick = t;
+    playSound("result_time", { mono: "count", volume: 1.5 }); // USE TIME：大聲 1.5 倍（和單人一樣）
+  }
+  // 音效只讓一張卡發（數字比較大、跳比較久的那張），兩張一起跳也只會有一個聲音，不會疊在一起爆音
+  function leadCard(key) {
+    let best = cards[0];
+    cards.forEach(function (c) {
+      if (c.sc[key] > best.sc[key]) best = c;
+    });
+    return best;
+  }
+  // 兩張卡一起：先都跳金幣 → 再都跳時間 → 最後都寫總分（一段一段來，時間的「答答答」不會和金幣的「叮」混在一起，和單人一樣）
+  setTimeout(function () {
+    Promise.all(
+      cards.map(function (c) {
+        return countUpText(
+          c.coinEl,
+          c.sc.coins,
+          function (v) {
+            return Math.round(v) + " 枚";
+          },
+          SUCCESS_COUNT_MS,
+          c === leadCard("coins") ? coinTick : null,
+        );
+      }),
+    )
+      .then(function () {
+        return Promise.all(
+          cards.map(function (c) {
+            if (!c.sc.top) {
+              // 沒登頂：時間那格直接寫字
+              c.secEl.textContent = "沒登頂";
+              c.secEl.classList.add("show");
+              return null;
+            }
+            return countUpText(
+              c.secEl,
+              c.sc.useSec,
+              function (v) {
+                return v.toFixed(3) + " 秒";
+              },
+              SUCCESS_COUNT_MS,
+              c === leadCard("useSec") ? timeTick : null,
+            );
+          }),
+        );
+      })
+      .then(function () {
+        // 下面空白處：最後的分數「啪」地寫上去
+        return Promise.all(
+          cards.map(function (c) {
+            return countUpText(
+              c.totalNum,
+              c.sc.total,
+              function (v) {
+                return String(Math.round(v));
+              },
+              600,
+              null, // 總分跳的時候不出聲
+            ).then(function () {
+              c.totalNum.parentNode.classList.add("show", "stamp");
+              // 總分「啪」地蓋上去：和單人獎狀的排名一樣的音效（兩張卡只響一次）
+              if (c === leadCard("total")) playSound("result_rank");
+            });
+          }),
+        );
+      })
+      .then(function () {
+        cards.forEach(function (c) {
+          if (tie) {
+            c.badge.textContent = "平手";
+            c.badge.classList.add("show");
+          } else if (c.win) {
+            c.badge.textContent = "WIN!";
+            c.badge.classList.add("show", "win");
+            c.card.classList.add("winner");
+          }
+        });
+        playSound("result_rank");
+        // 勝利音樂：一直重複播，直到按 REPLAY（重新載入頁面就停了）
+        setTimeout(function () {
+          if (!screen.isConnected) return;
+          // 勝利音樂一響，其他背景音樂都停掉（點擊、hover 等一次性音效照常）
+          stopAllBgmExcept("win_fanfare");
+          playFanfare({ loop: true, keepIfPlaying: true }); // 登頂時那一軌還在播就直接接著（改成循環），不會重播第二軌
+          // 結算背景音樂如果剛好還在載入、晚一點才開始，也一起停掉
+          if (soundsLoading)
+            soundsLoading.then(function () {
+              stopAllBgmExcept("win_fanfare");
+            });
+        }, 250);
+        if (tie) {
+          setTimeout(function () {
+            const button = showReplayButton(stage);
+            button.classList.add("success-replay");
+            button.style.left = pct(DUO_RESULT.title.x, SUCCESS_W);
+            button.style.top = pct(DUO_RESULT.replayY, SUCCESS_H);
+          }, 900);
+          return;
+        }
+        setTimeout(function () {
+          duoResultFinale(cards[winIdx], cards[loseIdx], 0, 1); // 贏家在左（位置 0）、輸家在右（位置 1）
+        }, 1100);
+      });
+  }, DUO_RESULT.cardsDelayMs + 600);
+
+  // 贏的卡片往輸的那邊衝、把輸的卡片擠出畫面 → 放大發光 → 往下掉出畫面 → 贏家的獎狀從上面掉下來
+  function duoResultFinale(w, l, wi, li) {
+    if (!screen.isConnected) return;
+    // 贏家的卡往右移到「對戰結果」正下方（DUO_RESULT.title.x），途中把右邊輸家的卡擠出畫面
+    const moveX = DUO_RESULT.title.x - DUO_RESULT.cards[wi].x;
+    const dxPct = (moveX / DUO_RESULT.cardW) * 100; // 移動距離（卡片寬的 %）
+    const dir = 1;
+    const contact =
+      Math.abs(DUO_RESULT.cards[li].x - DUO_RESULT.cards[wi].x) -
+      DUO_RESULT.cardW; // 兩張卡中間的空隙
+    const PUSH_MS = 650;
+    const hitAt = Math.min(0.9, Math.max(0.05, contact / Math.abs(moveX))); // 走到哪裡撞到
+    w.card.style.zIndex = "5";
+    playSound("whoosh", { rate: 1.1 });
+    const push = w.card.animate(
+      [
+        { transform: "translateX(0) scale(1)" },
+        {
+          transform: "translateX(" + -dir * 6 + "%) scale(0.96, 1.04)",
+          offset: 0.12,
+        }, // 先往後蓄力
+        {
+          transform: "translateX(" + dxPct * hitAt + "%) scale(1.06, 0.95)",
+          offset: 0.12 + hitAt * 0.5,
+        },
+        { transform: "translateX(" + dxPct + "%) scale(1)" },
+      ],
+      { duration: PUSH_MS, easing: "ease-in-out", fill: "forwards" },
+    );
+    // 輸的卡片被撞飛出畫面
+    setTimeout(
+      function () {
+        playSound("bump");
+
+        const outPct = (1800 / DUO_RESULT.cardW) * 100;
+        l.card.animate(
+          [
+            { transform: "translateX(0) rotate(0deg)" },
+            {
+              transform:
+                "translateX(" +
+                dir * outPct * 0.25 +
+                "%) translateY(-8%) rotate(" +
+                dir * 12 +
+                "deg)",
+              offset: 0.3,
+            },
+            {
+              transform:
+                "translateX(" +
+                dir * outPct +
+                "%) translateY(20%) rotate(" +
+                dir * 40 +
+                "deg)",
+            },
+          ],
+          { duration: 700, easing: "ease-in", fill: "forwards" },
+        );
+      },
+      PUSH_MS * (0.12 + hitAt * 0.5),
+    );
+    push.onfinish = function () {
+      if (!screen.isConnected) return;
+      // 放大、發光
+      w.card.classList.add("glow");
+      playSound("duo_card_grow"); // 贏家卡放大置中、發光的音效（獨立的 audio/duo_card_grow.mp3）
+      const grow = w.card.animate(
+        [
+          { transform: "translateX(" + dxPct + "%) scale(1)" },
+          { transform: "translateX(" + dxPct + "%) scale(1.28)", offset: 0.6 },
+          { transform: "translateX(" + dxPct + "%) scale(1.2)" },
+        ],
+        { duration: 520, easing: "ease-out", fill: "forwards" },
+      );
+      grow.onfinish = function () {
+        setTimeout(function () {
+          if (!screen.isConnected) return;
+          // 往下掉出畫面；標題也收起來
+          playSound("whoosh", { rate: 0.8 });
+          const titleEl = stage.querySelector(".duo-result-title");
+          if (titleEl)
+            titleEl.animate([{ opacity: 1 }, { opacity: 0 }], {
+              duration: 400,
+              fill: "forwards",
+            });
+          w.card.animate(
+            [
+              { transform: "translateX(" + dxPct + "%) scale(1.2)" },
+              {
+                transform:
+                  "translateX(" + dxPct + "%) translateY(-6%) scale(1.2)",
+                offset: 0.2,
+              },
+              {
+                transform:
+                  "translateX(" +
+                  dxPct +
+                  "%) translateY(260%) scale(1.1) rotate(" +
+                  dir * 8 +
+                  "deg)",
+              },
+            ],
+            { duration: 700, easing: "ease-in", fill: "forwards" },
+          ).onfinish = function () {
+            w.card.remove();
+            l.card.remove();
+            showWinnerCert(w.sc, l.sc);
+          };
+        }, 650);
+      };
+    };
+  }
+
+  // 贏家的獎狀（和單人同一張，從上面掉下來、數字跳、蓋章；不記排名）→ replay
+  function showWinnerCert(sc, loserSc) {
+    if (!screen.isConnected) return;
+    showSuccessScreen({
+      screen: screen,
+      stage: stage,
+      coins: sc.coins,
+      seconds: sc.top ? elapsedMs / 1000 : 0,
+      timeText: sc.top ? "" : "沒登頂",
+      rankText: "冠軍",
+      cert: DUO_RESULT.cert,
+      certSrc: DUO_CERT_SRC,
+      // certLayout: DUO_CERT_LAYOUT, // 換成不同大小的獎狀圖時才打開（見 DUO_CERT_LAYOUT）
+      // 「贏家名」恭賀您挑戰成功且擊敗了「輸家名」，又被您給裝到啦，您真是天賦異稟，低調不了一點。
+      body: [
+        {
+          text: "「" + (sc.slot.playerName || "無名英雄") + "」",
+          cls: "cert-body-winner",
+        },
+        { text: "恭賀您挑戰成功且擊敗了" },
+        {
+          text: "「" + (loserSc.slot.playerName || "無名英雄") + "」",
+          cls: "cert-body-loser",
+        },
+        { text: "，又被您給裝到啦，您真是天賦異稟，低調不了一點。" },
+      ],
+      onDone: function () {
+        setTimeout(function () {
+          if (!screen.isConnected) return;
+          // REPLAY：平放在畫面右下角，彈一下出現
+          const button = showReplayButton(stage);
+          button.classList.add("success-replay", "replay-corner");
+          button.style.setProperty(
+            "--corner-right",
+            DUO_RESULT.replayCorner.right,
+          );
+          button.style.setProperty(
+            "--corner-bottom",
+            DUO_RESULT.replayCorner.bottom,
+          );
+          button.animate(
+            [
+              { transform: "translateY(40%) scale(0.6)", opacity: 0 },
+              {
+                transform: "translateY(-6%) scale(1.06)",
+                opacity: 1,
+                offset: 0.65,
+              },
+              { transform: "translateY(0) scale(1)", opacity: 1 },
+            ],
+            { duration: 420, easing: "ease-out" },
+          );
+          // （出現時不出聲，和其他 REPLAY 一樣）
+        }, 1000);
+      },
+    });
+  }
+  console.log(
+    "雙人結果：",
+    scores
+      .map(function (s) {
+        return (
+          s.slot.label +
+          " " +
+          s.total +
+          " 分（金幣 " +
+          s.coinPts +
+          " + 秒數 " +
+          s.secPts +
+          "）"
+        );
+      })
+      .join("　"),
+  );
+  return ready;
+}
+
+// ---------- 封面：單人／雙人切換 ----------
+let coverModeButtons = [];
+function buildCoverModeSwitch() {
+  const m = DUO_COVER.mode;
+  const box = document.createElement("div");
+  box.className = "cover-mode";
+  box.style.left = coverPct(m.x, COVER_W);
+  box.style.top = coverPct(m.y, COVER_H);
+  coverModeButtons = [
+    { mode: "single", text: "單人" },
+    { mode: "duo", text: "雙人" },
+  ].map(function (o) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "cover-mode-btn";
+    b.textContent = o.text;
+    b.style.width = "calc(var(--u) * " + m.w + ")";
+    b.style.height = "calc(var(--u) * " + m.h + ")";
+    b.addEventListener("pointerenter", function () {
+      playSound("ui_hover");
+    });
+    b.addEventListener("click", function (event) {
+      event.stopPropagation();
+      b.blur();
+      setGameMode(o.mode);
+    });
+    box.appendChild(b);
+    return { el: b, mode: o.mode };
+  });
+  box.addEventListener("click", function (event) {
+    event.stopPropagation();
+  });
+  coverStage.appendChild(box);
+  applyGameModeUi(false);
+}
+function setGameMode(mode) {
+  if (mode === gameMode) return;
+  gameMode = mode;
+  try {
+    sessionStorage.setItem("ttde_mode", mode);
+  } catch (e) {}
+  playSound("ui_click");
+  playSound("whoosh");
+  applyGameModeUi(true);
+}
+let coverModeBox = null;
+function applyGameModeUi(animate) {
+  const duo = gameMode === "duo";
+  coverStage.classList.toggle("mode-duo", duo);
+  if (!duo && typeof duoPicking !== "undefined" && duoPicking) {
+    duoPicking = false;
+    coverStage.classList.remove("duo-picking");
+  }
+  coverModeButtons.forEach(function (b) {
+    b.el.classList.toggle("on", b.mode === gameMode);
+  });
+  if (!coverModeBox && coverModeButtons[0])
+    coverModeBox = coverModeButtons[0].el.parentNode;
+  if (coverModeBox)
+    coverModeBox.style.left = coverPct(
+      duo ? DUO_COVER.modeDuoX : DUO_COVER.mode.x,
+      COVER_W,
+    );
+  if (animate && duo) {
+    // 切到雙人：兩個角色彈出來，VS 飛進來
+    coverStage
+      .querySelectorAll(".cover-duo-char .cover-char")
+      .forEach(function (el, i) {
+        if (el.style.visibility === "hidden") return;
+        el.animate(
+          [
+            { transform: "translateX(-50%) scale(0.3)", opacity: 0 },
+            {
+              transform: "translateX(-50%) scale(1.08)",
+              opacity: 1,
+              offset: 0.65,
+            },
+            { transform: "translateX(-50%) scale(1)", opacity: 1 },
+          ],
+          {
+            duration: 380,
+            delay: i * 70,
+            easing: "ease-out",
+            fill: "backwards",
+          },
+        );
+      });
+    playDuoVsIntro();
+  }
+}
+
+// ---------- 封面：雙人版面（背景、雲草、兩個角色、名字、VS、選塔）----------
+const duoCoverCharEls = [{}, {}]; // [玩家][角色 id] → 元素
+const duoNameTextEls = []; // 頭上的白色名字
+const duoVsEls = []; // V、S
+let duoVsBgEl = null; // VS 後面的背景圖
+function buildCoverDuo() {
+  // 單人的人物、箭頭、名字框：雙人時藏起來（大樓、標題、上鎖的塔在 style.css 藏）
+  coverStage
+    .querySelectorAll(".cover-char-box, .cover-arrow, .cover-name")
+    .forEach(function (el) {
+      el.classList.add("single-only");
+    });
+
+  const D = DUO_COVER;
+
+  // 背景 + 會動的雲和草（放在舞台最下層）
+  const scene = document.createElement("div");
+  scene.className = "cover-duo-scene duo-only";
+  buildSceneDecor(scene, { clouds: DUO_SCENE_CLOUDS, grass: DUO_SCENE_GRASS });
+  const bg = document.createElement("img");
+  bg.className = "cover-duo-bg";
+  bg.src = D.bg;
+  bg.alt = "";
+  bg.draggable = false;
+  scene.insertBefore(bg, scene.firstChild);
+  coverStage.insertBefore(scene, coverStage.firstChild);
+
+  // 每次進封面：頭上先出現選名字的框（框裡已經填好上次的名字），選好才變成白字
+  const picked = false;
+
+  [0, 1].forEach(function (i) {
+    const cx = D.chars[i].x;
+    const box = document.createElement("div");
+    box.className =
+      "cover-char-box cover-duo-char duo-only cover-duo-char-" + DUO_KEYS[i];
+    box.style.left = coverPct(cx, COVER_W);
+    box.style.bottom = coverPct(COVER_H - D.bottomY, COVER_H);
+    box.style.height = coverPct(D.height, COVER_H);
+    coverStage.appendChild(box);
+    CHARACTER_ORDER.forEach(function (id) {
+      const el = document.createElement("div");
+      el.className = "cover-char";
+      el.style.visibility = id === duoChars[i] ? "visible" : "hidden";
+      box.appendChild(el);
+      duoCoverCharEls[i][id] = el;
+      loadCoverTower({
+        src: "./img/" + CHARACTERS[id].prefix + "Cover.png",
+      }).then(function (res) {
+        if (!res) return;
+        res.canvas.className = "cover-char-img";
+        el.style.aspectRatio = String(res.aspect);
+        el.appendChild(res.canvas);
+      });
+    });
+
+    // 換人箭頭（角色左右兩邊）
+    [-1, 1].forEach(function (dir) {
+      const btn = document.createElement("button");
+      btn.className = "cover-arrow duo-only duo-char-arrow";
+      btn.setAttribute(
+        "aria-label",
+        DUO_LABELS[i] + (dir < 0 ? " 上一個角色" : " 下一個角色"),
+      );
+      const ax = Math.min(
+        COVER_W - D.arrowMinX,
+        Math.max(D.arrowMinX, cx + dir * D.arrowOff),
+      );
+      btn.style.left = coverPct(ax, COVER_W);
+      btn.style.top = coverPct(D.arrowY, COVER_H);
+      btn.style.width = "calc(var(--u) * " + D.arrowW + ")";
+      const img = document.createElement("img");
+      img.src = dir < 0 ? "./img/leftaCover.png" : "./img/rightaCover.png";
+      img.alt = "";
+      img.draggable = false;
+      btn.appendChild(img);
+      btn.addEventListener("pointerenter", function () {
+        playSound("ui_hover");
+      });
+      btn.addEventListener("click", function (event) {
+        event.stopPropagation();
+        switchDuoCharacter(i, dir);
+        btn.blur();
+      });
+      coverStage.appendChild(btn);
+    });
+
+    // 頭上的名字（白色 jf粉圓）：點一下可以重新選
+    const nameEl = document.createElement("button");
+    nameEl.type = "button";
+    nameEl.className = "cover-duo-name duo-only";
+    nameEl.style.left = coverPct(cx, COVER_W);
+    nameEl.style.top = coverPct(D.nameY, COVER_H);
+    nameEl.setAttribute(
+      "aria-label",
+      DUO_LABELS[i] + " 的名字（點一下換名字）",
+    );
+    nameEl.addEventListener("pointerenter", function () {
+      playSound("ui_hover");
+    });
+    nameEl.addEventListener("click", function (event) {
+      event.stopPropagation();
+      playSound("ui_click");
+      setDuoNameEditing(i, true);
+    });
+    coverStage.appendChild(nameEl);
+    duoNameTextEls[i] = nameEl;
+
+    // 選名字的框（在頭上；選好就收起來，換成上面的白色名字）
+    duoNameBoxEls[i] = buildCoverNameBox({
+      get: function () {
+        return duoNames[i];
+      },
+      set: function (v) {
+        duoNames[i] = v;
+        saveDuoChoices();
+      },
+      tag: DUO_LABELS[i],
+      centerX: cx,
+      centerY: D.nameY,
+      width: D.nameW,
+      extraClass: "duo-only cover-name-duo cover-name-" + DUO_KEYS[i],
+      onDone: function () {
+        setDuoNameEditing(i, false);
+      },
+    });
+    setDuoNameEditing(i, !picked, true);
+  });
+
+  // VS 後面的背景圖（vsBg.png，粉紅色爆炸框）：放在 V、S 下面
+  const vsBg = document.createElement("div");
+  vsBg.className = "cover-duo-vs-bg duo-vs-extra duo-only";
+  vsBg.style.left = coverPct(D.vsBg.x, COVER_W);
+  vsBg.style.top = coverPct(D.vsBg.y, COVER_H);
+  vsBg.style.width = "calc(var(--u) * " + D.vsBg.size + ")";
+  vsBg.style.height = "calc(var(--u) * " + D.vsBg.size + ")";
+  const vsBgImg = document.createElement("img");
+  vsBgImg.src = D.vsBg.src;
+  vsBgImg.alt = "";
+  vsBgImg.draggable = false;
+  vsBg.appendChild(vsBgImg);
+  coverStage.appendChild(vsBg);
+  duoVsBgEl = vsBg;
+
+  // 中間的 VS：V.png、S.png
+  D.vs.forEach(function (v) {
+    const holder = document.createElement("div");
+    holder.className = "cover-duo-vs duo-only";
+    holder.style.left = coverPct(v.x, COVER_W);
+    holder.style.top = coverPct(v.y, COVER_H);
+    holder.style.height = "calc(var(--u) * " + v.h + ")";
+    const img = document.createElement("img");
+    img.src = v.src;
+    img.alt = "";
+    img.draggable = false;
+    img.className = "cover-duo-vs-img " + (v.from < 0 ? "vs-v" : "vs-s");
+    holder.appendChild(img);
+    holder.setAttribute("role", "button");
+    holder.setAttribute("aria-label", "雙人對戰：選一座塔");
+    holder.addEventListener("pointerenter", function () {
+      duoVsHoverOn();
+    });
+    holder.addEventListener("pointerleave", duoVsHoverOff);
+    holder.addEventListener("click", function (event) {
+      event.stopPropagation();
+      openDuoTowerPicker();
+    });
+    coverStage.appendChild(holder);
+    duoVsEls.push({ el: holder, def: v });
+  });
+
+  // VS 旁邊一閃一閃的小星星 + 下面的「點我開戰！」：讓玩家想點 VS
+  DUO_VS_SPARKS.forEach(function (sp, k) {
+    const NS = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(NS, "svg");
+    svg.setAttribute("class", "cover-duo-spark duo-vs-extra duo-only");
+    svg.setAttribute("viewBox", "-12 -12 24 24");
+    svg.style.left = coverPct(sp.x, COVER_W);
+    svg.style.top = coverPct(sp.y, COVER_H);
+    svg.style.width = "calc(var(--u) * " + sp.size + ")";
+    svg.style.height = "calc(var(--u) * " + sp.size + ")";
+    svg.style.animationDelay = (k * 0.55).toFixed(2) + "s";
+    const star = document.createElementNS(NS, "path");
+    star.setAttribute(
+      "d",
+      "M0 -10 Q1.6 -1.6 10 0 Q1.6 1.6 0 10 Q-1.6 1.6 -10 0 Q-1.6 -1.6 0 -10 Z",
+    );
+    svg.appendChild(star);
+    coverStage.appendChild(svg);
+  });
+  const hint = document.createElement("div");
+  hint.className = "cover-duo-vs-hint duo-vs-extra duo-only";
+  hint.textContent = DUO_VS_HINT.text;
+  hint.style.left = coverPct(DUO_VS_HINT.x, COVER_W);
+  hint.style.top = coverPct(DUO_VS_HINT.y, COVER_H);
+  hint.addEventListener("pointerenter", function () {
+    duoVsHoverOn();
+  });
+  hint.addEventListener("pointerleave", duoVsHoverOff);
+  hint.addEventListener("click", function (event) {
+    event.stopPropagation();
+    openDuoTowerPicker();
+  });
+  coverStage.appendChild(hint);
+
+  buildDuoTowerPicker();
+  applyGameModeUi(false);
+  if (gameMode === "duo") playDuoVsIntro();
+}
+
+// ---------- 雙人：點 VS 之後選塔（正中間一次一座，左右箭頭換，點塔就開始）----------
+const DUO_VS_SPARKS = [
+  { x: 668, y: 410, size: 46 },
+  { x: 1052, y: 440, size: 38 },
+  { x: 1030, y: 655, size: 30 },
+];
+const DUO_VS_HINT = { text: "點我開戰！", x: 864, y: 712 };
+const DUO_PICK = {
+  x: 864, // 塔的中心 x
+  groundY: 920, // 塔底（寬螢幕底下會被切掉，塔名要看得到，所以不放太低）
+  towerH: 790, // 最高那座（哈里發塔）的高
+  // 其他塔：照真實高度的比例變矮，但差距縮小（1 = 照真實比例、0 = 全部一樣高）
+  //   0.78 → 101（508m）約是哈里發塔（828m）的 68%（約 540），有高低差但不會太矮
+  heightPower: 0.78,
+  arrowOff: 240, // 左右箭頭離中心多遠
+  arrowY: 620,
+  arrowW: 72,
+};
+const duoPickItems = [];
+let duoPickIndex = 0;
+let duoPicking = false;
+function buildDuoTowerPicker() {
+  const P = DUO_PICK;
+  duoPickIndex = Math.max(
+    0,
+    COVER_TOWERS.findIndex(function (d) {
+      return d.level === currentLevelId;
+    }),
+  );
+  COVER_TOWERS.forEach(function (def, i) {
+    const level = LEVELS[def.level];
+    const el = document.createElement("div");
+    el.className = "duo-tower duo-pick-only duo-only";
+    el.setAttribute("role", "button");
+    el.setAttribute(
+      "aria-label",
+      "挑戰" + level.name + "（" + level.realHeightM + " 公尺）",
+    );
+    el.style.left = coverPct(P.x, COVER_W);
+    el.style.bottom = coverPct(COVER_H - P.groundY, COVER_H);
+    const tallestM = Math.max.apply(
+      null,
+      COVER_TOWERS.map(function (d) {
+        return LEVELS[d.level].realHeightM;
+      }),
+    );
+    const towerH =
+      P.towerH * Math.pow(level.realHeightM / tallestM, P.heightPower);
+    el.style.height = coverPct(towerH, COVER_H);
+    el.style.visibility = i === duoPickIndex ? "visible" : "hidden";
+    // 塔名和高度（和單人封面一樣：滑鼠移上去才出現，高度從 0 往上跳）
+    const label = document.createElement("div");
+    label.className = "cover-tower-label";
+    const labelName = document.createElement("div");
+    labelName.className = "cover-tower-label-name";
+    labelName.textContent = def.label || level.name;
+    const labelHeight = document.createElement("div");
+    labelHeight.className = "cover-tower-label-height";
+    const labelNum = document.createElement("span");
+    labelNum.className = "cover-tower-label-num";
+    labelNum.textContent = String(level.realHeightM);
+    labelHeight.appendChild(labelNum);
+    labelHeight.appendChild(document.createTextNode("公尺"));
+    label.appendChild(labelName);
+    label.appendChild(labelHeight);
+    el.appendChild(label);
+    const item = { def: def, el: el };
+    loadCoverTower(def).then(function (res) {
+      if (!res) return;
+      res.canvas.className = "cover-tower-img";
+      el.style.aspectRatio = String(res.aspect);
+      el.insertBefore(res.canvas, el.firstChild);
+    });
+    el.addEventListener("pointerenter", function () {
+      setCoverHover(item);
+    });
+    el.addEventListener("pointerleave", function () {
+      if (coverHoverTower === item) setCoverHover(null);
+    });
+    el.addEventListener("click", function (event) {
+      event.stopPropagation();
+      chooseLevel(def.level);
+    });
+    coverStage.appendChild(el);
+    duoPickItems.push(item);
+  });
+  // 左右箭頭
+  [-1, 1].forEach(function (dir) {
+    const btn = document.createElement("button");
+    btn.className = "cover-arrow duo-pick-only duo-only";
+    btn.setAttribute("aria-label", dir < 0 ? "上一座塔" : "下一座塔");
+    btn.style.left = coverPct(P.x + dir * P.arrowOff, COVER_W);
+    btn.style.top = coverPct(P.arrowY, COVER_H);
+    btn.style.width = "calc(var(--u) * " + P.arrowW + ")";
+    const img = document.createElement("img");
+    img.src = dir < 0 ? "./img/leftaCover.png" : "./img/rightaCover.png";
+    img.alt = "";
+    img.draggable = false;
+    btn.appendChild(img);
+    btn.addEventListener("pointerenter", function () {
+      playSound("ui_hover");
+    });
+    btn.addEventListener("click", function (event) {
+      event.stopPropagation();
+      switchDuoTower(dir);
+      btn.blur();
+    });
+    coverStage.appendChild(btn);
+  });
+  // 鍵盤也可以選：← → 或 A D 換塔，Enter／空白／W／↑ 開始，Esc 回到 VS
+  document.addEventListener("keydown", function (event) {
+    if (!duoPicking || gameMode !== "duo" || !coverScreenStillShown()) return;
+    if (event.target && event.target.tagName === "INPUT") return;
+    const k = event.code;
+    if (k === "ArrowLeft" || k === "KeyA") switchDuoTower(-1);
+    else if (k === "ArrowRight" || k === "KeyD") switchDuoTower(1);
+    else if (k === "Enter" || k === "Space" || k === "KeyW" || k === "ArrowUp")
+      chooseLevel(duoPickItems[duoPickIndex].def.level);
+    else if (k === "Escape") closeDuoTowerPicker();
+    else return;
+    event.preventDefault();
+  });
+}
+
+// 點 VS：VS 縮掉 → 換人箭頭、單人／雙人按鈕藏起來 → 塔從上面掉下來
+function openDuoTowerPicker() {
+  if (duoPicking || !duoPickItems.length) return;
+  duoPicking = true;
+  playSound("ui_click");
+  if (duoVsBgEl)
+    duoVsBgEl.animate(
+      [
+        { transform: "translate(-50%, -50%) scale(1)", opacity: 1 },
+        { transform: "translate(-50%, -50%) scale(0)", opacity: 0 },
+      ],
+      { duration: 260, easing: "ease-in" },
+    );
+  const outs = duoVsEls.map(function (o) {
+    return o.el.animate(
+      [
+        { transform: "translate(-50%, -50%) scale(1)", opacity: 1 },
+        {
+          transform: "translate(-50%, -50%) scale(1.25)",
+          opacity: 1,
+          offset: 0.35,
+        },
+        { transform: "translate(-50%, -50%) scale(0)", opacity: 0 },
+      ],
+      { duration: 260, easing: "ease-in" },
+    );
+  });
+  coverStage.classList.remove("vs-hover");
+  outs[0].onfinish = function () {
+    if (!duoPicking) return;
+    coverStage.classList.add("duo-picking");
+    const el = duoPickItems[duoPickIndex].el;
+    el.animate(
+      [
+        { transform: "translateX(-50%) translateY(-130%)", opacity: 0 },
+        {
+          transform: "translateX(-50%) translateY(3%) scale(1.1, 0.9)",
+          opacity: 1,
+          offset: 0.65,
+        },
+        {
+          transform: "translateX(-50%) translateY(-2%) scale(0.97, 1.04)",
+          offset: 0.82,
+        },
+        { transform: "translateX(-50%) scale(1)", opacity: 1 },
+      ],
+      { duration: 560, easing: "ease-out" },
+    );
+    playSound("whoosh", { rate: 0.9 });
+    playSound("bump", { delay: 0.36 });
+    coverStage
+      .querySelectorAll(".cover-arrow.duo-pick-only")
+      .forEach(function (b, k) {
+        b.animate(
+          [
+            { transform: "translate(-50%, -50%) scale(0)" },
+            { transform: "translate(-50%, -50%) scale(1.2)", offset: 0.7 },
+            { transform: "translate(-50%, -50%) scale(1)" },
+          ],
+          {
+            duration: 320,
+            delay: 380 + k * 60,
+            easing: "ease-out",
+            fill: "backwards",
+          },
+        );
+      });
+  };
+}
+// Esc：回到 VS
+function closeDuoTowerPicker() {
+  if (!duoPicking) return;
+  duoPicking = false;
+  setCoverHover(null);
+  coverStage.classList.remove("duo-picking");
+  playDuoVsIntro();
+}
+
+// 換塔：舊的閃白、壓扁往反方向溜走 → 新的從箭頭那邊彈進來
+function switchDuoTower(dir) {
+  const n = duoPickItems.length;
+  if (n < 2) return;
+  const oldItem = duoPickItems[duoPickIndex];
+  duoPickIndex = (duoPickIndex + dir + n) % n;
+  const newItem = duoPickItems[duoPickIndex];
+  if (coverHoverTower === oldItem) setCoverHover(null);
+  playSound("whoosh", { rate: 1.3 });
+  const base = "translateX(-50%)";
+  const out = dir > 0 ? -1 : 1;
+  oldItem.el.getAnimations().forEach(function (a) {
+    a.cancel();
+  });
+  oldItem.el.animate(
+    [
+      { transform: base + " scale(1)", filter: "brightness(1)", opacity: 1 },
+      {
+        transform: base + " translateX(" + out * 80 + "%) scale(0.3, 1.05)",
+        filter: "brightness(3)",
+        opacity: 0,
+      },
+    ],
+    { duration: 220, easing: "ease-in" },
+  ).onfinish = function () {
+    if (duoPickItems[duoPickIndex] !== oldItem)
+      oldItem.el.style.visibility = "hidden";
+  };
+  newItem.el.getAnimations().forEach(function (a) {
+    a.cancel();
+  });
+  newItem.el.style.visibility = "visible";
+  newItem.el.animate(
+    [
+      {
+        transform: base + " translateX(" + -out * 80 + "%) scale(0.3, 1.05)",
+        filter: "brightness(3)",
+        opacity: 0,
+      },
+      {
+        transform: base + " scale(1.08, 0.94)",
+        filter: "brightness(1.4)",
+        opacity: 1,
+        offset: 0.6,
+      },
+      { transform: base + " scale(1)", filter: "brightness(1)", opacity: 1 },
+    ],
+    { duration: 380, delay: 100, easing: "ease-out", fill: "backwards" },
+  );
+}
+
+// 滑鼠移到 VS（或「點我開戰！」）上：VS 彈快一點 + 「啵」一聲
+// （從 V 移到 S 不會再響一次，離開再進來才會響）
+function duoVsHoverOn() {
+  if (coverStage.classList.contains("vs-hover")) return;
+  coverStage.classList.add("vs-hover");
+  // VS 專屬音效 vs_hover.mp3；還沒有這個檔時，暫時用 title_hover（音高高一點）
+  playSound(soundBuffers.vs_hover ? "vs_hover" : "title_hover", {
+    rate: soundBuffers.vs_hover ? 1 : 1.15,
+  });
+}
+
+// 離開：等一下下再看滑鼠是不是移到 V／S／「點我開戰！」另一個上面了（是的話不算離開）
+function duoVsHoverOff() {
+  setTimeout(function () {
+    if (
+      !coverStage.querySelector(".cover-duo-vs:hover, .cover-duo-vs-hint:hover")
+    )
+      coverStage.classList.remove("vs-hover");
+  }, 30);
+}
+
+// 名字框 ↔ 頭上的白色名字
+function setDuoNameEditing(i, on, silent) {
+  const box = duoNameBoxEls[i];
+  const nameEl = duoNameTextEls[i];
+  if (!box || !nameEl) return;
+  const wasEditing = !box.classList.contains("duo-hidden");
+  box.classList.toggle("duo-hidden", !on);
+  nameEl.classList.toggle("duo-hidden", on);
+  if (on) {
+    if (!silent) {
+      const input = box.querySelector(".cover-name-input");
+      if (input) input.focus(); // 會順便打開名字清單
+    }
+    return;
+  }
+  nameEl.textContent = duoNames[i] || PRESET_NAMES[0];
+  if (!silent && wasEditing) {
+    playSound("ui_click", { rate: 1.2 });
+    nameEl.animate(
+      [
+        { transform: "translate(-50%, -50%) scale(0.4)", opacity: 0 },
+        {
+          transform: "translate(-50%, -50%) scale(1.15)",
+          opacity: 1,
+          offset: 0.6,
+        },
+        { transform: "translate(-50%, -50%) scale(1)", opacity: 1 },
+      ],
+      { duration: 320, easing: "ease-out" },
+    );
+  }
+}
+
+// VS 進場：V 從左、S 從右轉著飛進來 → 撞在一起（壓扁、彈開一點）→ 之後一直輕輕抖（style.css 的 vs-boil）
+function playDuoVsIntro() {
+  if (!duoVsEls.length) return;
+  if (duoVsBgEl) {
+    duoVsBgEl.getAnimations().forEach(function (a) {
+      a.cancel();
+    });
+    // 背景圖：V、S 撞在一起的那一下「碰」地彈出來
+    duoVsBgEl.animate(
+      [
+        {
+          transform: "translate(-50%, -50%) scale(0) rotate(-90deg)",
+          opacity: 0,
+        },
+        {
+          transform: "translate(-50%, -50%) scale(1.2) rotate(10deg)",
+          opacity: 1,
+          offset: 0.6,
+        },
+        {
+          transform: "translate(-50%, -50%) scale(1) rotate(0deg)",
+          opacity: 1,
+        },
+      ],
+      {
+        duration: 420,
+        delay: 150 + 90 + 700 * 0.55,
+        easing: "ease-out",
+        fill: "backwards",
+      },
+    );
+  }
+  const base = "translate(-50%, -50%)";
+  duoVsEls.forEach(function (o, k) {
+    const d = o.def.from; // -1 從左、1 從右
+    o.el.getAnimations().forEach(function (a) {
+      a.cancel();
+    });
+    o.el.animate(
+      [
+        {
+          transform:
+            base +
+            " translateX(" +
+            d * 520 +
+            "%) rotate(" +
+            d * 220 +
+            "deg) scale(0.6)",
+          opacity: 0,
+        },
+        {
+          transform:
+            base +
+            " translateX(" +
+            d * 40 +
+            "%) rotate(" +
+            -d * 8 +
+            "deg) scale(1)",
+          opacity: 1,
+          offset: 0.55,
+        },
+        {
+          transform: base + " translateX(" + -d * 12 + "%) scale(1.25, 0.8)",
+          offset: 0.7,
+        },
+        {
+          transform: base + " translateX(" + d * 6 + "%) scale(0.92, 1.1)",
+          offset: 0.85,
+        },
+        { transform: base + " scale(1)", opacity: 1 },
+      ],
+      {
+        duration: 700,
+        delay: 150 + k * 90,
+        easing: "ease-out",
+        fill: "backwards",
+      },
+    );
+  });
+  playSound("whoosh", { delay: 0.15 });
+  playSound("bump", { delay: 0.6 });
+  // 撞到的那一下：中間噴幾條手繪的線
+  setTimeout(
+    function () {
+      const a = duoVsEls[0].def;
+      const b = duoVsEls[duoVsEls.length - 1].def;
+      const cx = (a.x + b.x) / 2;
+      const cy = (a.y + b.y) / 2;
+      const NS = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(NS, "svg");
+      svg.setAttribute("class", "cover-duo-vs-burst duo-only");
+      svg.setAttribute("viewBox", "-100 -100 200 200");
+      svg.style.left = coverPct(cx, COVER_W);
+      svg.style.top = coverPct(cy, COVER_H);
+      for (let k = 0; k < 8; k++) {
+        const ang = (k / 8) * Math.PI * 2 + 0.2;
+        const r1 = 62 + (k % 2) * 10;
+        const r2 = 92 + (k % 3) * 4;
+        const line = document.createElementNS(NS, "line");
+        line.setAttribute("x1", (Math.cos(ang) * r1).toFixed(1));
+        line.setAttribute("y1", (Math.sin(ang) * r1).toFixed(1));
+        line.setAttribute("x2", (Math.cos(ang) * r2).toFixed(1));
+        line.setAttribute("y2", (Math.sin(ang) * r2).toFixed(1));
+        svg.appendChild(line);
+      }
+      coverStage.appendChild(svg);
+      svg.animate(
+        [
+          { transform: "translate(-50%, -50%) scale(0.6)", opacity: 1 },
+          { transform: "translate(-50%, -50%) scale(1.3)", opacity: 0 },
+        ],
+        { duration: 420, easing: "ease-out" },
+      ).onfinish = function () {
+        svg.remove();
+      };
+    },
+    150 + 90 + 700 * 0.62,
+  );
+}
+
+// 雙人封面換人（i：第幾位玩家，dir：-1 / 1）
+function switchDuoCharacter(i, dir) {
+  const order = CHARACTER_ORDER;
+  const oldId = duoChars[i];
+  const newId =
+    order[(order.indexOf(oldId) + dir + order.length) % order.length];
+  if (newId === oldId) return;
+  duoChars[i] = newId;
+  saveDuoChoices();
+  playSound("whoosh", { rate: 1.3 });
+  const oldEl = duoCoverCharEls[i][oldId];
+  const newEl = duoCoverCharEls[i][newId];
+  const base = "translateX(-50%)";
+  const out = dir > 0 ? -1 : 1;
+  oldEl.animate(
+    [
+      { transform: base + " scale(1)", filter: "brightness(1)", opacity: 1 },
+      {
+        transform: base + " translateX(" + out * 60 + "%) scale(0.2, 1.1)",
+        filter: "brightness(3)",
+        opacity: 0,
+      },
+    ],
+    { duration: 220, easing: "ease-in" },
+  ).onfinish = function () {
+    oldEl.style.visibility = "hidden";
+  };
+  newEl.style.visibility = "visible";
+  newEl.animate(
+    [
+      {
+        transform: base + " translateX(" + -out * 60 + "%) scale(0.3, 1.1)",
+        filter: "brightness(3)",
+        opacity: 0,
+      },
+      {
+        transform: base + " scale(1.1, 0.9)",
+        filter: "brightness(1.5)",
+        opacity: 1,
+        offset: 0.6,
+      },
+      { transform: base + " scale(1)", filter: "brightness(1)", opacity: 1 },
+    ],
+    { duration: 380, delay: 100, easing: "ease-out", fill: "backwards" },
+  );
+}
+
+// 封面：名字框左邊的「單人／雙人」切換、雙人版面（放在最後，上面的設定都準備好了才建立）
+buildCoverModeSwitch();
+buildCoverDuo();
+
 // =========================
 // 【自動開始】在封面點了另一座塔 → 頁面重新載入後，直接跳過封面開始遊戲
-// （放在最後面：所有設定都準備好了才開始）
+// （放在檔案最最後面：雙人模式的設定也準備好了才開始）
 // =========================
 (function () {
   let auto = false;

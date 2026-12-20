@@ -138,7 +138,7 @@ select {
   width: 650px;
   height: 420px;
 
-  background-image: url("../img/he_jumpjump.gif");
+  background-image: none; /* 跳跳是程式動畫（畫布），不用 GIF */
   background-size: 970px auto;
   background-position: center bottom;
   background-repeat: no-repeat;
@@ -445,15 +445,24 @@ select {
    7. 開場動畫
    ========================================================== */
 
-/* 101 開場背景動畫（backgroundSlide.gif） */
+/* 開場由上往下滑：直接用遊戲背景圖（101_01.jpg / burj_01.jpg），由 JS 建立、移動 */
 .background-slide {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
-  object-fit: cover;
+  overflow: hidden;
   z-index: 1000;
   pointer-events: none;
+}
+
+.background-slide-img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  width: 100%; /* 和遊戲畫面的背景一樣：寬度填滿 */
+  max-width: none;
+  height: auto;
+  will-change: transform;
 }
 
 /* 「開始」提示（startCaption.gif） */
@@ -640,14 +649,23 @@ select {
   display: block;
 }
 
-/* 「強者的殞落」文字（loseCaption.gif） */
-.lose-caption {
+/* 「強者的殞落」五個字（loseTitle01～05.png）：外框和原本的 GIF 一樣「蓋滿」畫面（1728×1117 的比例） */
+.lose-title {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  left: 50%;
+  top: 50%;
+  width: max(100%, calc(100vh * 1728 / 1117));
+  height: max(100%, calc(100vw * 1117 / 1728));
+  transform: translate(-50%, -50%);
   pointer-events: none;
+  overflow: visible;
+}
+
+.lose-title-char {
+  position: absolute;
+  width: auto;
+  transform: translate(-50%, -50%);
+  transform-origin: 50% 85%;
 }
 
 /* replay 按鈕 */
@@ -869,15 +887,15 @@ select {
   transform: translate(-50%, -50%) scale(0.92);
 }
 
-/* 名字輸入框：放在原本 START 的位置，框是 frameName.png；寬高由 JS 設定（照圖片比例） */
+/* 名字輸入框：放在原本 START 的位置，框是 frameRank02.png；寬高由 JS 設定（照圖片比例） */
 .cover-name {
   position: absolute;
   transform: translate(-50%, -50%);
-  background: url("../img/frameName.png") center / 100% 100% no-repeat;
+  background: url("../img/frameRank02.png") center / 100% 100% no-repeat;
   display: flex;
   align-items: center;
   gap: calc(var(--u) * 10);
-  padding: 0 calc(var(--u) * 52); /* 文字放在框裡面深黃色那一塊 */
+  padding: 0 calc(var(--u) * 30); /* frameRank02 的邊很細，字可以靠外一點 */
   box-sizing: border-box;
   z-index: 4;
 }
@@ -1539,6 +1557,7 @@ select {
 .supercar-event {
   position: absolute;
   max-width: none;
+  overflow: hidden; /* 車子開出外框（畫布）就看不到，跟原本 GIF 一樣 */
   pointer-events: none;
   z-index: 6;
 }
@@ -1614,6 +1633,48 @@ select {
   z-index: 1;
 }
 
+/* 平常：六個字各自輕輕上下飄、微微歪（像 VS）；滑鼠移上去：晃得更大、更快
+   用 translate / rotate（不是 transform），才不會和上面 hover 的放大互相蓋掉 */
+.cover-title-char {
+  animation: title-wiggle 2.6s ease-in-out infinite;
+}
+
+.cover-title-char.hover {
+  animation: title-wiggle-big 0.7s ease-in-out infinite;
+}
+
+@keyframes title-wiggle {
+  0%,
+  100% {
+    translate: 0 0;
+    rotate: -2deg;
+  }
+  50% {
+    translate: 0 -4%;
+    rotate: 2deg;
+  }
+}
+
+@keyframes title-wiggle-big {
+  0%,
+  100% {
+    translate: 0 0;
+    rotate: -8deg;
+  }
+  25% {
+    translate: 0 -8%;
+    rotate: 0deg;
+  }
+  50% {
+    translate: 0 0;
+    rotate: 8deg;
+  }
+  75% {
+    translate: 0 -8%;
+    rotate: 0deg;
+  }
+}
+
 /* 蓋掉 cover.gif 原本的字和藍色光暈的那塊天空 */
 .cover-title-bg {
   position: absolute;
@@ -1653,4 +1714,766 @@ select {
   pointer-events: none;
   transition: none;
   transform: none;
+  animation: none;
+}
+
+/* ==========================================================
+   20. 雙人模式（JS 建立）
+   ========================================================== */
+/* P1 / P2 的小標籤顏色：P1 紅、P2 藍 */
+.duo-tag {
+  font-weight: 900;
+}
+.duo-tag.duo-p1 {
+  color: #ff6b5e;
+}
+.duo-tag.duo-p2 {
+  color: #5fb4ff;
+}
+
+/* 封面：名字框左邊的「單人／雙人」切換（兩顆按鈕上下排；選到的是紅色框） */
+.cover-mode {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 10);
+  z-index: 4;
+}
+
+/* 單人／雙人：並排、貼著畫面最下面的正中間（用 fixed：寬螢幕舞台上下被切掉時也貼得到底） */
+.cover-stage .cover-mode {
+  position: fixed;
+  left: 50% !important;
+  top: auto !important;
+  bottom: calc(var(--u) * 16);
+  transform: translateX(-50%);
+  flex-direction: row;
+  gap: calc(var(--u) * 14);
+}
+
+/* 單人的名字框：和單人／雙人按鈕排成同一條，下緣對齊、一樣高、間距一樣（14）
+   按鈕兩個寬 150 + 中間 14 → 一半是 157；再空 14 就是名字框的左邊 */
+.cover-stage .cover-name.single-only {
+  position: fixed;
+  left: calc(50% + var(--u) * 171) !important;
+  top: auto !important;
+  bottom: calc(var(--u) * 16);
+  transform: none;
+}
+
+.cover-mode-btn {
+  padding: 0;
+  border: none;
+  /* 平常是黃色框 modeDefault.png；按下去（active）才變紅色框 modeActive.png */
+  background: url("../img/modeDefault.png") center / 100% 100% no-repeat;
+  font: 900 calc(var(--u) * 34) / 1 var(--font-cute);
+  color: #000000;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+
+.cover-mode-btn:hover {
+  transform: scale(1.06);
+}
+
+.cover-mode-btn:active {
+  background-image: url("../img/modeActive.png");
+  transform: scale(0.96);
+}
+
+/* 單人才有的、雙人才有的（切換時互相藏起來） */
+.cover-stage.mode-duo .single-only,
+.cover-stage:not(.mode-duo) .duo-only {
+  display: none !important;
+}
+
+/* 雙人封面：沒有大樓、標題、上鎖的塔（背景換成兩座小山） */
+.cover-stage.mode-duo .cover-tower,
+.cover-stage.mode-duo .cover-title,
+.cover-stage.mode-duo .cover-locked {
+  display: none !important;
+}
+
+.cover-duo-scene {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cover-duo-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* 頭上的名字：白色 jf粉圓、沒有框；點一下可以重新選 */
+/* 雙人封面：右邊的角色（P2）左右鏡像，兩個人的臉都朝中間 */
+.cover-duo-char-p2 .cover-char-img {
+  transform: scaleX(-1);
+}
+
+.cover-duo-name {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 0;
+  border: none;
+  background: none;
+  white-space: nowrap;
+  font: 900 calc(var(--u) * 52) / 1.1 var(--font-cute);
+  color: #ffffff;
+  text-shadow: 0 3px 6px rgba(31, 59, 71, 0.55);
+  cursor: pointer;
+  z-index: 3;
+  transition: transform 0.15s ease;
+}
+
+.cover-duo-name:hover {
+  transform: translate(-50%, -50%) scale(1.1);
+}
+
+.cover-duo-name.duo-hidden,
+.cover-name.duo-hidden {
+  display: none;
+}
+
+/* 中間的 VS（V.png、S.png 各一張） */
+.cover-duo-vs {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  z-index: 3;
+}
+
+/* 滑鼠移到 V 或 S 上：兩個字一起放大（點下去就開始） */
+.cover-duo-vs-img {
+  transition: scale 0.15s ease;
+}
+
+.cover-stage.vs-hover .cover-duo-vs-img {
+  scale: 1.12;
+}
+
+.cover-duo-vs-img {
+  display: block;
+  height: 100%;
+  width: auto;
+}
+
+/* 進場後：輕輕上下飄，每隔一下「啵嘰」彈一次（像果凍），V、S 節奏錯開；滑鼠移上去彈得更快 */
+.cover-duo-vs-img {
+  transform-origin: 50% 100%;
+}
+
+.cover-duo-vs-img.vs-v {
+  animation: vs-jelly-v 2.4s ease-in-out infinite;
+}
+
+.cover-duo-vs-img.vs-s {
+  animation: vs-jelly-s 2.4s ease-in-out 0.2s infinite;
+}
+
+.cover-stage.vs-hover .cover-duo-vs-img {
+  animation-duration: 1s;
+}
+
+@keyframes vs-jelly-v {
+  0%,
+  100% {
+    transform: rotate(-6deg) translateY(0) scale(1);
+  }
+  25% {
+    transform: rotate(-3deg) translateY(-4%) scale(1);
+  }
+  50% {
+    transform: rotate(-6deg) translateY(0) scale(1);
+  }
+  62% {
+    transform: rotate(-6deg) translateY(2%) scale(1.14, 0.86);
+  }
+  74% {
+    transform: rotate(-10deg) translateY(-10%) scale(0.9, 1.12);
+  }
+  86% {
+    transform: rotate(-5deg) translateY(1%) scale(1.05, 0.96);
+  }
+}
+
+@keyframes vs-jelly-s {
+  0%,
+  100% {
+    transform: rotate(6deg) translateY(0) scale(1);
+  }
+  25% {
+    transform: rotate(3deg) translateY(-4%) scale(1);
+  }
+  50% {
+    transform: rotate(6deg) translateY(0) scale(1);
+  }
+  62% {
+    transform: rotate(6deg) translateY(2%) scale(1.14, 0.86);
+  }
+  74% {
+    transform: rotate(10deg) translateY(-10%) scale(0.9, 1.12);
+  }
+  86% {
+    transform: rotate(5deg) translateY(1%) scale(1.05, 0.96);
+  }
+}
+
+/* VS 旁邊一閃一閃的小星星（手繪感：奶油色、黑邊） */
+.cover-duo-spark {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  overflow: visible;
+  pointer-events: none;
+  z-index: 3;
+  animation: vs-spark 1.65s ease-in-out infinite;
+}
+
+.cover-duo-spark path {
+  fill: #fff6d8;
+  stroke: #2b2b2b;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+}
+
+@keyframes vs-spark {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) scale(0) rotate(0deg);
+  }
+  30% {
+    transform: translate(-50%, -50%) scale(1.1) rotate(20deg);
+  }
+  55% {
+    transform: translate(-50%, -50%) scale(0.9) rotate(35deg);
+  }
+  75% {
+    transform: translate(-50%, -50%) scale(0) rotate(50deg);
+  }
+}
+
+/* VS 下面的「點我開戰！」：白色 jf粉圓、沒有框，上下彈 */
+.cover-duo-vs-hint {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  font: 900 calc(var(--u) * 34) / 1.1 var(--font-cute);
+  color: #ffffff;
+  text-shadow: 0 3px 6px rgba(31, 59, 71, 0.55);
+  cursor: pointer;
+  z-index: 3;
+  animation: vs-hint-bob 1.2s ease-in-out infinite;
+}
+
+.cover-stage.vs-hover .cover-duo-vs-hint {
+  animation-duration: 0.5s;
+}
+
+@keyframes vs-hint-bob {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+  }
+  50% {
+    transform: translate(-50%, -70%) scale(1.06);
+  }
+}
+
+/* 點了 VS：換人箭頭、單人／雙人、VS 藏起來，出現選塔（一次一座 + 左右箭頭） */
+.cover-stage.duo-picking .duo-char-arrow,
+.cover-stage.duo-picking .cover-mode,
+.cover-stage.duo-picking .cover-duo-vs,
+.cover-stage.duo-picking .duo-vs-extra,
+.cover-stage:not(.duo-picking) .duo-pick-only {
+  display: none !important;
+}
+
+.duo-tower {
+  position: absolute;
+  transform: translateX(-50%) scale(1);
+  transform-origin: 50% 100%;
+  cursor: pointer;
+  z-index: 2;
+  transition:
+    transform 0.2s ease,
+    filter 0.2s ease;
+}
+
+.duo-tower.hover {
+  transform: translateX(-50%) scale(var(--hover-scale, 1.06));
+  filter: drop-shadow(0 0 calc(var(--u) * 8) #fff3b0)
+    drop-shadow(0 0 calc(var(--u) * 18) #ffd34d);
+}
+
+.duo-tower.hover .cover-tower-label {
+  opacity: 1;
+}
+
+/* V、S 撞在一起時噴出來的線 */
+.cover-duo-vs-burst {
+  position: absolute;
+  width: calc(var(--u) * 360);
+  height: calc(var(--u) * 360);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  overflow: visible;
+  z-index: 2;
+}
+
+.cover-duo-vs-burst line {
+  stroke: #ffffff;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+/* 雙人的名字框比較窄：字小一點 */
+.cover-name-duo .cover-name-input {
+  font-size: calc(var(--u) * 26);
+}
+
+.cover-name-duo .cover-name-tag {
+  font-size: calc(var(--u) * 26);
+  font-weight: 900;
+}
+
+.cover-name-p1 .cover-name-tag {
+  color: #e0524f;
+}
+
+.cover-name-p2 .cover-name-tag {
+  color: #3a7bd5;
+}
+
+/* 雙人的名字框在頭頂上，清單往下打開（往上會超出畫面） */
+.cover-name-duo .cover-name-list {
+  width: 120%;
+  top: calc(100% + var(--u) * 6);
+  bottom: auto;
+}
+
+/* 遊戲中：左上角兩個人的金幣框（取代單人的金幣框）；計時器往下移、高度框不顯示 */
+/* 遊戲中：左邊、右邊各一組（金幣、高度），樣式和單人的黃框一樣 */
+.duo-hud-side {
+  position: absolute;
+  top: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 10;
+}
+
+.duo-hud-side.duo-hud-p1 {
+  left: 20px;
+}
+
+.duo-hud-side.duo-hud-p2 {
+  right: 88px; /* 右上角有靜音按鈕（56px），讓開 */
+}
+
+.duo-hud {
+  box-sizing: border-box;
+  width: 220px;
+  height: 72px;
+  background: url("../img/yellowFrame.png") center / 100% 100% no-repeat;
+  line-height: 72px;
+  text-align: center;
+  white-space: nowrap;
+  color: #2b2b2b;
+  font-size: 20px;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+
+.duo-hud-side.out {
+  opacity: 0.55;
+}
+
+/* 剩餘秒數：畫面正中間上方 */
+.duo-mode .game-timer {
+  top: 20px;
+  left: calc(50% - 100px);
+}
+
+.duo-mode .height-counter {
+  display: none !important;
+}
+
+/* 遊戲中頭上名字前面的 P1 / P2 */
+.player-name .duo-tag {
+  margin-right: 4px;
+}
+
+/* 一個人出局時，畫面中間跳出「P1 出局！」 */
+.duo-toast {
+  position: fixed;
+  left: 50%;
+  top: 32%;
+  /* 寬度跟著字變（名字最多 6 個字 +「出局！」也放得下、不換行） */
+  width: auto;
+  min-width: 380px;
+  padding: 0 100px;
+  box-sizing: border-box;
+  height: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 950;
+}
+
+.duo-toast svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.duo-toast span {
+  position: relative;
+  white-space: nowrap;
+  font: 900 46px/1 var(--font-cute);
+  color: #1f3b47;
+}
+
+/* 雙人玩法說明（還沒有 introDuo.png 時用文字） */
+.intro-duo-card {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  padding: 0 8%;
+  background: url("../img/frameRank.png") center / 100% 100% no-repeat;
+  font: 900 34px/1.2 var(--font-cute);
+  color: #1f3b47;
+  text-align: center;
+}
+
+.intro-duo-tip {
+  font-size: 22px;
+  color: #ee7a2e;
+}
+
+/* 雙人結果 */
+.duo-result-title {
+  position: absolute;
+  transform: translateX(-50%);
+  height: auto;
+  pointer-events: none;
+}
+
+.duo-result-title-text {
+  white-space: nowrap;
+  font: 900 calc(var(--u) * 72) / 1 var(--font-cute);
+  color: #fff3b0;
+  text-shadow: 0 calc(var(--u) * 4) calc(var(--u) * 8) rgba(31, 59, 71, 0.7);
+}
+
+.duo-result-lose-char {
+  width: auto !important;
+  transform: translateX(-50%);
+}
+
+.duo-result-label {
+  position: absolute;
+  transform: translateX(-50%);
+  font: 900 calc(var(--u) * 44) / 1 var(--font-cute);
+  text-shadow: 0 2px 4px rgba(31, 59, 71, 0.6);
+  pointer-events: none;
+}
+
+.duo-card {
+  position: absolute;
+  box-sizing: border-box;
+  background: url("../img/duoCard.png") center / 100% 100% no-repeat; /* 雙人結算卡：黃色 */
+  color: #1f3b47;
+  font-family: var(--font-cute);
+  font-variant-numeric: tabular-nums;
+}
+
+.duo-card.winner {
+  background-image: url("../img/duoCardWin.png"); /* 贏的那張：紅色 */
+}
+
+.duo-card-avatar {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--u) * -56);
+  width: calc(var(--u) * 112);
+  height: calc(var(--u) * 112);
+  transform: translateX(-50%);
+  background: center / contain no-repeat;
+}
+
+.duo-card-name {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font: 900 calc(var(--u) * 26) / 1.1 var(--font-cute);
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.duo-card-row {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: calc(var(--u) * 8);
+  font: 700 calc(var(--u) * 20) / 1.2 var(--font-cute);
+}
+
+/* 卡片上的欄位（位置由 JS 設定）：一開始看不到，跳數字時才出現 */
+.duo-card-field {
+  position: absolute;
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font-family: var(--font-cute);
+  line-height: 1;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.duo-card-field.show {
+  opacity: 1;
+}
+
+.duo-card-num {
+  font-size: calc(var(--u) * 24);
+  font-weight: 900;
+  color: #1f3b47;
+}
+
+.duo-card-total {
+  left: 50%;
+  transform: translate(-50%, -50%);
+  font: 900 calc(var(--u) * 58) / 1 var(--font-cute);
+  color: #1f3b47;
+}
+
+/* 總分：數完「啪」一下（像單人獎狀的名次） */
+.duo-card-total.stamp {
+  color: #e0524f;
+  animation: duoTotalStamp 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes duoTotalStamp {
+  from {
+    transform: translate(-50%, -50%) scale(1.8);
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+/* 「WIN!」「平手」：像蓋章一樣蓋在卡片右上角 */
+.duo-card-badge {
+  position: absolute;
+  right: calc(var(--u) * -24);
+  top: calc(var(--u) * 20);
+  font: 900 calc(var(--u) * 50) / 1 var(--font-cute);
+  color: #e0524f;
+  -webkit-text-stroke: calc(var(--u) * 2) #2b2b2b;
+  paint-order: stroke fill;
+  transform: rotate(14deg) scale(2);
+  opacity: 0;
+}
+
+.duo-card-badge.show {
+  opacity: 1;
+  transform: rotate(14deg) scale(1);
+  transition:
+    transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1),
+    opacity 0.15s;
+}
+
+/* P2 的角色：和 P1 一樣的角色樣式（.player），疊在 P1 後面一層 */
+.player.p2 {
+  z-index: 0;
+}
+
+/* 程式畫的雲和草（封面、結算畫面），和舞台一樣大 */
+.scene-decor {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  overflow: visible;
+}
+
+/* 雙人結算：輸的人（跳跳 GIF）在背景從畫面上面翻滾著掉到下面；外框是角色中心的一個點 */
+.duo-result-fall {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.duo-result-fall img {
+  position: absolute;
+  max-width: none;
+  height: auto;
+}
+
+/* 雙人結算：贏的卡片擠走輸的卡片之後，放大發光 */
+.duo-card.glow {
+  filter: drop-shadow(0 0 calc(var(--u) * 12) #fff3b0)
+    drop-shadow(0 0 calc(var(--u) * 28) #ffd34d);
+}
+
+/* 雙人獎狀中間那段話：底色和紙一樣（先蓋住圖上的英文標籤）、jf粉圓、一個字一個字出現 */
+.cert-body {
+  position: absolute;
+  box-sizing: border-box;
+  background: #fff7e3;
+  font-family: var(--font-cute);
+  font-weight: 700;
+  line-height: 1.7;
+  color: #1f3b47;
+  text-align: left;
+  line-break: strict;
+  overflow: hidden;
+}
+
+/* 贏家名字：自己一行、大一點、紅色；輸家名字：藍色 */
+.cert-body-winner {
+  display: block;
+  font-size: 1.35em;
+  font-weight: 900;
+  color: #e0524f;
+  margin-bottom: 0.15em;
+}
+
+.cert-body-loser {
+  font-weight: 900;
+  color: #3a7bd5;
+  white-space: nowrap; /* 名字不要被拆成兩行 */
+}
+
+/* 一個字一個字淡入（用一般的 inline，標點「，」「」」才不會跑到行首） */
+.cert-body-char {
+  opacity: 0;
+  transition: opacity 0.18s ease-out;
+}
+
+.cert-body-char.show {
+  opacity: 1;
+}
+
+/* VS 後面的背景圖（vsBg.png）：慢慢轉、跟著 VS 一起彈；滑鼠移到 VS 上轉快一點、變大 */
+.cover-duo-vs-bg {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.cover-duo-vs-bg img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation:
+    vs-bg-spin 14s linear infinite,
+    vs-bg-pulse 2.4s ease-in-out infinite;
+}
+
+.cover-stage.vs-hover .cover-duo-vs-bg img {
+  animation-duration: 4s, 1s;
+  scale: 1.1;
+}
+
+@keyframes vs-bg-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes vs-bg-pulse {
+  0%,
+  50%,
+  100% {
+    transform: scale(1);
+  }
+  62% {
+    transform: scale(1.08);
+  }
+  74% {
+    transform: scale(0.94);
+  }
+  86% {
+    transform: scale(1.03);
+  }
+}
+
+/* 雙人結算：REPLAY 平放在畫面右下角（fixed：寬螢幕舞台上下被切掉時也貼得到角落） */
+.replay-button.replay-corner {
+  position: fixed;
+  left: auto;
+  top: auto;
+  right: calc(var(--u) * var(--corner-right, 36));
+  bottom: calc(var(--u) * var(--corner-bottom, 28));
+  transform: none;
+  z-index: 30;
+}
+
+/* 結算畫面：跳跳角色頭上的名字（白色 jf粉圓、沒有框），跟著頭上下跳（JS 動畫） */
+.success-name-tag {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  white-space: nowrap;
+  font: 900 calc(var(--u) * 46) / 1.1 var(--font-cute);
+  color: #ffffff;
+  text-shadow: 0 3px 6px rgba(31, 59, 71, 0.55);
+  pointer-events: none;
+  z-index: 6;
+}
+
+/* 跑車本體：一張 PNG，由程式移動（translate），從外框左上角開始算 */
+.supercar-car {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  transform-origin: 50% 50%; /* 蛇行時車頭繞著車子中心轉 */
+  will-change: transform;
+}
+
+/* she 的跳跳（程式動畫）：放在角色框裡的畫布，位置大小由 JS 設定（和原本的背景圖一樣） */
+.player-jump-canvas {
+  position: absolute;
+  max-width: none;
+  height: auto;
+  pointer-events: none;
+}
+
+/* 跑車本體：外層由 JS 移動、轉向；裡面是車子圖片和排氣管的火 */
+.supercar-car .supercar-body {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  display: block;
+}
+.supercar-flame {
+  position: absolute;
+  transform-origin: 50% 0; /* 從排氣管往下噴 */
+  opacity: 0;
+  pointer-events: none;
+}
+.supercar-flame svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
